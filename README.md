@@ -12,6 +12,26 @@ image and 3D models make.
     cargo run --release -p localpipe            # start the app
     cargo run --release -p localpipe -- --demo  # try the UI with a simulated engine
 
+## Graphics cards
+
+The setup finds the AMD cards in this computer and installs what they need. Only the RX 7800 XT has
+been tested. The others are those that the installed PyTorch supports.
+
+| Type | Cards, for example |
+|---|---|
+| `gfx1200`, `gfx1201` | RX 9060 XT, RX 9070, RX 9070 XT |
+| `gfx1100`, `gfx1101`, `gfx1102` | RX 7900 XTX, RX 7800 XT, RX 7700 XT, RX 7600 |
+| `gfx1030` | RX 6800, RX 6800 XT, RX 6900 XT, RX 6950 XT |
+| `gfx1103`, `gfx1150`, `gfx1151` | Graphics units in processors, such as Radeon 780M, 890M, 8060S |
+| `gfx908`, `gfx90a`, `gfx942`, `gfx950` | Instinct accelerators |
+
+Smaller RX 6000 cards, RX 5000 and older ones, NVIDIA and Intel do not work. `scripts/gpu-types.sh`
+shows what the setup finds. The models were chosen for 16 GB of graphics memory; with less, large
+jobs can run out of it.
+
+After changing the card, close the app, delete `runtime/engine-installed` in the data folder and start
+the app again. The setup then downloads only what is missing.
+
 ## Install on Arch Linux
 
     cd packaging/arch

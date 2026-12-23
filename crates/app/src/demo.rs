@@ -51,7 +51,8 @@ const VRAM_IDLE: u64 = 1_300_000_000;
 const VRAM_LOADED: u64 = 12_900_000_000;
 
 /// Step title, duration in ticks, and what it prints.
-const SETUP: [(&str, u32, &[&str]); 5] = [
+const SETUP: [(&str, u32, &[&str]); 6] = [
+    ("Finding the graphics card", 3, &["Found gfx1101"]),
     ("Downloading the engine", 15, &["Engine at 7f9c8c80"]),
     ("Preparing Python", 10, &["Using CPython 3.13.11"]),
     (

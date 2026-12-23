@@ -1,5 +1,4 @@
 # Applied to every install into the engine venv. Without these pins, uv replaces the ROCm build
-# with the CUDA build from PyPI, or pulls ROCm kernels for every AMD GPU (about 7 GB).
+# with the CUDA build from PyPI. setup.sh adds one for the ROCm kernels of this computer's cards.
 torch==2.16.0+rocm10.2
 torchvision==0.29.2+rocm10.0
-rocm[device-gfx1101,libraries]==10.2.*
