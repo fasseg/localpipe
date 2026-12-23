@@ -1,0 +1,652 @@
+{
+  "description": "Image to textured, game-ready GLB with TRELLIS.2",
+  "models": [
+    "trellis2-int8"
+  ],
+  "params": {
+    "image": [
+      "load",
+      "image"
+    ],
+    "unet": [
+      "unet",
+      "unet_name"
+    ],
+    "resolution": [
+      "upsample",
+      "target_resolution"
+    ],
+    "structure_seed": [
+      "structure_sample",
+      "seed"
+    ],
+    "shape_seed": [
+      "shape_sample",
+      "seed"
+    ],
+    "texture_seed": [
+      "texture_sample",
+      "seed"
+    ],
+    "remesh_resolution": [
+      "remesh",
+      "resolution"
+    ],
+    "faces": [
+      "decimate",
+      "target_face_count"
+    ],
+    "texture_size": [
+      "bake",
+      "texture_size"
+    ],
+    "atlas_size": [
+      "unwrap",
+      "resolution"
+    ],
+    "normal_size": [
+      "bake_normal",
+      "resolution"
+    ]
+  },
+  "outputs": {
+    "model": "save"
+  },
+  "graph": {
+    "load": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": ""
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "crop": {
+      "class_type": "ImageCropToMask",
+      "inputs": {
+        "images": [
+          "load",
+          0
+        ],
+        "masks": [
+          "alpha",
+          0
+        ],
+        "width": 1024,
+        "height": 1024,
+        "pad_factor": 1.0,
+        "grow_mask": 0,
+        "background": "#000000"
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "dino": {
+      "class_type": "CLIPVisionLoader",
+      "inputs": {
+        "clip_name": "dino_v3_vit_l.safetensors"
+      },
+      "_meta": {
+        "title": "Analyse image"
+      }
+    },
+    "cond": {
+      "class_type": "Trellis2Conditioning",
+      "inputs": {
+        "clip_vision_model": [
+          "dino",
+          0
+        ],
+        "image": [
+          "crop",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Analyse image"
+      }
+    },
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "trellis_2_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "_meta": {
+        "title": "Load 3D model"
+      }
+    },
+    "shape_vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "trellis_2_shape_vae_bf16.safetensors"
+      },
+      "_meta": {
+        "title": "Load 3D model"
+      }
+    },
+    "texture_vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "trellis_2_texture_vae_bf16.safetensors"
+      },
+      "_meta": {
+        "title": "Load 3D model"
+      }
+    },
+    "structure_cfg": {
+      "class_type": "CFGOverride",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "cfg": 1.0,
+        "start_percent": 0.667,
+        "end_percent": 1.0
+      },
+      "_meta": {
+        "title": "Rough shape"
+      }
+    },
+    "structure_rescale": {
+      "class_type": "RescaleCFG",
+      "inputs": {
+        "model": [
+          "structure_cfg",
+          0
+        ],
+        "multiplier": 0.7
+      },
+      "_meta": {
+        "title": "Rough shape"
+      }
+    },
+    "structure_shift": {
+      "class_type": "ModelSamplingSD3",
+      "inputs": {
+        "model": [
+          "structure_rescale",
+          0
+        ],
+        "shift": 5.0
+      },
+      "_meta": {
+        "title": "Rough shape"
+      }
+    },
+    "structure_latent": {
+      "class_type": "EmptyTrellis2LatentStructure",
+      "inputs": {
+        "batch_size": 1
+      },
+      "_meta": {
+        "title": "Rough shape"
+      }
+    },
+    "structure_sample": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "structure_shift",
+          0
+        ],
+        "positive": [
+          "cond",
+          0
+        ],
+        "negative": [
+          "cond",
+          1
+        ],
+        "latent_image": [
+          "structure_latent",
+          0
+        ],
+        "seed": 0,
+        "steps": 12,
+        "cfg": 7.5,
+        "sampler_name": "euler",
+        "scheduler": "normal",
+        "denoise": 1.0
+      },
+      "_meta": {
+        "title": "Rough shape"
+      }
+    },
+    "structure": {
+      "class_type": "VaeDecodeStructureTrellis2",
+      "inputs": {
+        "samples": [
+          "structure_sample",
+          0
+        ],
+        "vae": [
+          "shape_vae",
+          0
+        ],
+        "resolution": "32"
+      },
+      "_meta": {
+        "title": "Rough shape"
+      }
+    },
+    "shape_cfg": {
+      "class_type": "CFGOverride",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "cfg": 1.0,
+        "start_percent": 0.769,
+        "end_percent": 1.0
+      },
+      "_meta": {
+        "title": "Detailed shape"
+      }
+    },
+    "shape_rescale": {
+      "class_type": "RescaleCFG",
+      "inputs": {
+        "model": [
+          "shape_cfg",
+          0
+        ],
+        "multiplier": 0.5
+      },
+      "_meta": {
+        "title": "Detailed shape"
+      }
+    },
+    "shape_stage": {
+      "class_type": "Trellis2ShapeStage",
+      "inputs": {
+        "positive": [
+          "cond",
+          0
+        ],
+        "negative": [
+          "cond",
+          1
+        ],
+        "voxel": [
+          "structure",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Detailed shape"
+      }
+    },
+    "shape_sample": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "shape_rescale",
+          0
+        ],
+        "positive": [
+          "shape_stage",
+          0
+        ],
+        "negative": [
+          "shape_stage",
+          1
+        ],
+        "latent_image": [
+          "shape_stage",
+          2
+        ],
+        "seed": 0,
+        "steps": 20,
+        "cfg": 7.5,
+        "sampler_name": "euler",
+        "scheduler": "normal",
+        "denoise": 1.0
+      },
+      "_meta": {
+        "title": "Detailed shape"
+      }
+    },
+    "upsample": {
+      "class_type": "Trellis2UpsampleStage",
+      "inputs": {
+        "positive": [
+          "shape_stage",
+          0
+        ],
+        "negative": [
+          "shape_stage",
+          1
+        ],
+        "shape_latent": [
+          "shape_sample",
+          0
+        ],
+        "vae": [
+          "shape_vae",
+          0
+        ],
+        "target_resolution": 1024
+      },
+      "_meta": {
+        "title": "Refine shape"
+      }
+    },
+    "upsample_sample": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "shape_rescale",
+          0
+        ],
+        "positive": [
+          "upsample",
+          0
+        ],
+        "negative": [
+          "upsample",
+          1
+        ],
+        "latent_image": [
+          "upsample",
+          2
+        ],
+        "seed": 0,
+        "steps": 12,
+        "cfg": 7.5,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1.0
+      },
+      "_meta": {
+        "title": "Refine shape"
+      }
+    },
+    "shape": {
+      "class_type": "VaeDecodeShapeTrellis",
+      "inputs": {
+        "samples": [
+          "upsample_sample",
+          0
+        ],
+        "vae": [
+          "shape_vae",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Build mesh"
+      }
+    },
+    "texture_stage": {
+      "class_type": "Trellis2TextureStage",
+      "inputs": {
+        "positive": [
+          "upsample",
+          0
+        ],
+        "negative": [
+          "upsample",
+          1
+        ],
+        "shape_latent": [
+          "upsample_sample",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Material"
+      }
+    },
+    "texture_sample": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "positive": [
+          "texture_stage",
+          0
+        ],
+        "negative": [
+          "texture_stage",
+          1
+        ],
+        "latent_image": [
+          "texture_stage",
+          2
+        ],
+        "seed": 0,
+        "steps": 12,
+        "cfg": 1.0,
+        "sampler_name": "euler",
+        "scheduler": "normal",
+        "denoise": 1.0
+      },
+      "_meta": {
+        "title": "Material"
+      }
+    },
+    "texture": {
+      "class_type": "VaeDecodeTextureTrellis",
+      "inputs": {
+        "samples": [
+          "texture_sample",
+          0
+        ],
+        "vae": [
+          "texture_vae",
+          0
+        ],
+        "shape_subdivides": [
+          "shape",
+          1
+        ]
+      },
+      "_meta": {
+        "title": "Material"
+      }
+    },
+    "remesh": {
+      "class_type": "RemeshMesh",
+      "inputs": {
+        "mesh": [
+          "shape",
+          0
+        ],
+        "resolution": 768,
+        "sign_mode": "solid",
+        "band": 1.0,
+        "project_back": 0.0,
+        "fix_poles": false,
+        "smooth_iters": 20,
+        "drop_small_components": 0.01,
+        "precluster_max_verts": 20000000,
+        "sign_mode.fill": 20.0,
+        "sign_mode.qef": false
+      },
+      "_meta": {
+        "title": "Clean mesh"
+      }
+    },
+    "decimate": {
+      "class_type": "DecimateMesh",
+      "inputs": {
+        "mesh": [
+          "remesh",
+          0
+        ],
+        "target_face_count": 50000,
+        "placement_mode": "midpoint"
+      },
+      "_meta": {
+        "title": "Reduce polygons"
+      }
+    },
+    "smooth": {
+      "class_type": "MeshSmoothNormals",
+      "inputs": {
+        "mesh": [
+          "decimate",
+          0
+        ],
+        "crease_angle": 180.0
+      },
+      "_meta": {
+        "title": "Clean mesh"
+      }
+    },
+    "unwrap": {
+      "class_type": "UnwrapMesh",
+      "inputs": {
+        "mesh": [
+          "smooth",
+          0
+        ],
+        "segmenter": "pec",
+        "resolution": 2048,
+        "padding": 1,
+        "weld_distance": 0.0002
+      },
+      "_meta": {
+        "title": "Unwrap UVs"
+      }
+    },
+    "bake": {
+      "class_type": "BakeTextureFromVoxel",
+      "inputs": {
+        "mesh": [
+          "unwrap",
+          0
+        ],
+        "voxel_colors": [
+          "texture",
+          0
+        ],
+        "texture_size": 2048,
+        "reference_mesh": [
+          "shape",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Bake textures"
+      }
+    },
+    "bake_normal": {
+      "class_type": "BakeNormalMapFromMesh",
+      "inputs": {
+        "low_poly": [
+          "unwrap",
+          0
+        ],
+        "high_poly": [
+          "remesh",
+          0
+        ],
+        "resolution": 2048,
+        "cage_distance": 0.05,
+        "ignore_backfaces": true
+      },
+      "_meta": {
+        "title": "Bake normals"
+      }
+    },
+    "bake_ao": {
+      "class_type": "BakeAmbientOcclusion",
+      "inputs": {
+        "low_poly": [
+          "unwrap",
+          0
+        ],
+        "high_poly": [
+          "remesh",
+          0
+        ],
+        "resolution": 1024,
+        "samples": 64,
+        "max_distance": 0.71,
+        "strength": 1.0,
+        "bias": 0.01
+      },
+      "_meta": {
+        "title": "Bake occlusion"
+      }
+    },
+    "apply": {
+      "class_type": "ApplyTextureToMesh",
+      "inputs": {
+        "mesh": [
+          "unwrap",
+          0
+        ],
+        "base_color": [
+          "bake",
+          0
+        ],
+        "metallic": [
+          "bake",
+          1
+        ],
+        "roughness": [
+          "bake",
+          2
+        ],
+        "occlusion": [
+          "bake_ao",
+          0
+        ],
+        "normal_map": [
+          "bake_normal",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Bake textures"
+      }
+    },
+    "normals": {
+      "class_type": "MeshSmoothNormals",
+      "inputs": {
+        "mesh": [
+          "apply",
+          0
+        ],
+        "crease_angle": 180.0
+      },
+      "_meta": {
+        "title": "Save model"
+      }
+    },
+    "save": {
+      "class_type": "SaveGLB",
+      "inputs": {
+        "mesh": [
+          "normals",
+          0
+        ],
+        "filename_prefix": "model"
+      },
+      "_meta": {
+        "title": "Save model"
+      }
+    },
+    "alpha": {
+      "class_type": "InvertMask",
+      "inputs": {
+        "mask": [
+          "load",
+          1
+        ]
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    }
+  }
+}

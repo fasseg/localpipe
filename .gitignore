@@ -1,0 +1,8 @@
+/target
+/packaging/arch/src
+/packaging/arch/pkg
+*.pkg.tar.*
+/runtime
+/models
+/library
+__pycache__/

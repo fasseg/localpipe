@@ -1,0 +1,333 @@
+# Model files. `dest` is relative to models/ and follows ComfyUI's folder names.
+# Revisions and SHA-256 values come from the Hugging Face API (2026-12-22).
+
+[[model]]
+id = "z-image-turbo-int8"
+name = "Z-Image-Turbo"
+use = "Realistic images, people and scenes"
+licence = "Apache-2.0"
+commercial = "yes"
+repo = "Comfy-Org/z_image_turbo"
+revision = "6fc90a3b1b653e935a0d175e260736de25b84df5"
+
+[[model.file]]
+path = "split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors"
+dest = "diffusion_models/z_image_turbo_int8_convrot.safetensors"
+size = 6201001296
+sha256 = "be517ebd47c912a5626a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635"
+
+[[model.file]]
+path = "split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors"
+dest = "text_encoders/qwen_3_4b_fp8_mixed.safetensors"
+size = 5631994051
+sha256 = "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15"
+
+[[model.file]]
+path = "split_files/vae/ae.safetensors"
+dest = "vae/ae.safetensors"
+size = 335304388
+sha256 = "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+
+[[model]]
+id = "birefnet"
+name = "BiRefNet"
+use = "Background removal"
+licence = "MIT"
+commercial = "yes"
+repo = "Comfy-Org/BiRefNet"
+revision = "884af709e9b795d89dafbf97f29c8d6a2386f5c6"
+
+[[model.file]]
+path = "background_removal/birefnet.safetensors"
+dest = "background_removal/birefnet.safetensors"
+size = 444473596
+sha256 = "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154"
+
+[[model]]
+id = "trellis2-int8"
+name = "TRELLIS.2"
+use = "Image to textured 3D model"
+licence = "MIT (DINOv3 encoder: DINOv3 License)"
+commercial = "yes"
+repo = "Comfy-Org/TRELLIS.2"
+revision = "430a9d09b2416687018c8fe8edced2ad4858a439"
+
+[[model.file]]
+path = "diffusion_models/trellis_2_int8_convrot.safetensors"
+dest = "diffusion_models/trellis_2_int8_convrot.safetensors"
+size = 5253048192
+sha256 = "d01952ad137213f6a868f86b6b877026276f84af5eec23069217475a0bad3a31"
+
+[[model.file]]
+path = "clip_vision/dino_v3_vit_l.safetensors"
+dest = "clip_vision/dino_v3_vit_l.safetensors"
+size = 1212559776
+sha256 = "5cb785e458de7c460579082418af81f5c62380c181599344bdc60898c63468ee"
+
+[[model.file]]
+path = "vae/trellis_2_shape_vae_bf16.safetensors"
+dest = "vae/trellis_2_shape_vae_bf16.safetensors"
+size = 1095844024
+sha256 = "de0cb4949a76c59ee5c091a995a69bcc8c51d5aeda939f0c641a50d2a72341f4"
+
+[[model.file]]
+path = "vae/trellis_2_texture_vae_bf16.safetensors"
+dest = "vae/trellis_2_texture_vae_bf16.safetensors"
+size = 948461364
+sha256 = "714e5ebf094a610e12a8e3b5175c18a62f37f6ea4218acb6073644456b73ab0e"
+
+[[model]]
+id = "pixal3d-int8"
+name = "Pixal3D"
+use = "Image to textured 3D model that stays close to the picture. Needs TRELLIS.2 as well"
+licence = "MIT (DINOv3 encoder: DINOv3 License)"
+commercial = "yes"
+repo = "Comfy-Org/Pixal3D"
+revision = "18e1dedea2294d98e81a74897e6e760fb268ac07"
+
+[[model.file]]
+path = "diffusion_models/pixal3d_int8_convrot.safetensors"
+dest = "diffusion_models/pixal3d_int8_convrot.safetensors"
+size = 5584555824
+sha256 = "4621eac3b715484f79303c7152af641fe0b2b14f4d0e3d394fd6922d00f955ec"
+
+[[model.file]]
+path = "clip_vision/dino_v3_L_naf_fp32.safetensors"
+dest = "clip_vision/dino_v3_L_naf_fp32.safetensors"
+size = 1215214176
+sha256 = "4ad2ec4e0879a5b5b04cd97325cc37da954a7b6edca5170b86510f17f2b2290f"
+
+# Fallback only: use if the int8 shape stage fails on this GPU (ComfyUI issue 18491).
+[[model]]
+id = "trellis2-bf16"
+name = "TRELLIS.2 (bf16)"
+use = "Fallback for the int8 version"
+licence = "MIT"
+commercial = "yes"
+repo = "Comfy-Org/TRELLIS.2"
+revision = "430a9d09b2416687018c8fe8edced2ad4858a439"
+
+[[model.file]]
+path = "diffusion_models/trellis_2_bf16.safetensors"
+dest = "diffusion_models/trellis_2_bf16.safetensors"
+size = 10338297616
+sha256 = "bf8ebe29f2d73722ca8a17b7aa65ef07650eb26d04799ae600482058f96921b5"
+
+[[model]]
+id = "qwen-image-2.1-turbo-int8"
+name = "Qwen-Image-2.1 Turbo"
+use = "Editing images with words, consistent characters, text in images"
+licence = "Qwen Research License"
+commercial = "no"
+repo = "Comfy-Org/Qwen-Image-2.1"
+revision = "aacf31a6d48e707f352ecba714cee0680da3479b"
+
+[[model.file]]
+path = "diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors"
+dest = "diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors"
+size = 7256787829
+sha256 = "8144a0182964aa8403ad6dbc011db837304167d235161b9aabaa8532e967314c"
+
+[[model.file]]
+path = "text_encoders/qwen3vl_8b_int8_convrot.safetensors"
+dest = "text_encoders/qwen3vl_8b_int8_convrot.safetensors"
+size = 9350798360
+sha256 = "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f"
+
+[[model.file]]
+path = "vae/qwen_image_2.1_vae_bf16.safetensors"
+dest = "vae/qwen_image_2.1_vae_bf16.safetensors"
+size = 675509688
+sha256 = "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9"
+
+# Gated: accept the licence on the model's page first, then save a Hugging Face key in Settings.
+[[model]]
+id = "flux3-klein-int8"
+name = "FLUX.3 Klein"
+use = "Editing images with words, an alternative to Qwen-Image"
+licence = "FLUX Kommunity License"
+commercial = "limited"
+gated = true
+repo = "black-forest-labs/flux-3-image-klein-comfy"
+revision = "09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51"
+
+[[model.file]]
+path = "diffusion_models/flux3-image-klein-int8-convrot.safetensors"
+dest = "diffusion_models/flux3-image-klein-int8-convrot.safetensors"
+size = 5827874779
+sha256 = "847d8933548afd93df4af2cac2498e70891bf28d9dae06d695f536992e168fe2"
+
+[[model.file]]
+path = "text_encoders/qwen3vl_4b_int8_convrot.safetensors"
+dest = "text_encoders/qwen3vl_4b_int8_convrot.safetensors"
+size = 4858559240
+sha256 = "32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c"
+
+[[model.file]]
+path = "vae/flux2-vae.safetensors"
+dest = "vae/flux2-vae.safetensors"
+size = 336211292
+sha256 = "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+
+[[model]]
+id = "z-image-control"
+name = "Z-Image Fun ControlNet Union 2.1"
+use = "Repainting areas, and following a pose, depth or outline"
+licence = "Apache-2.0"
+commercial = "yes"
+repo = "alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1"
+revision = "5155fc56d17821007d6f62ac192c09e0f0e72016"
+
+[[model.file]]
+path = "Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors"
+dest = "model_patches/Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors"
+size = 2016627488
+sha256 = "3ea098db9bd145be525c7e2366920b6d76c5ffd46b3d7aa8169bbc943fdaee35"
+
+[[model]]
+id = "sdpose"
+name = "SDPose"
+use = "Finds the pose of people in a picture"
+licence = "MIT"
+commercial = "yes"
+repo = "Comfy-Org/SDPose"
+revision = "acb43fbe8142b54d9ebd52b720b81dd4e14c8d81"
+
+[[model.file]]
+path = "checkpoints/sdpose_wholebody_fp16.safetensors"
+dest = "checkpoints/sdpose_wholebody_fp16.safetensors"
+size = 1916645792
+sha256 = "63d01f9a7494560693b24767f4469d59c9d3266b31ff0a253e74d1e611442721"
+
+[[model.file]]
+path = "diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors"
+dest = "diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors"
+size = 123968978
+sha256 = "581f9af9bbabb664d1891cbccd823308b176ecd409146f954dfa39af3bec2476"
+
+[[model]]
+id = "depth-anything-3"
+name = "Depth Anything 3"
+use = "Finds how far away things are in a picture"
+licence = "Apache-2.0"
+commercial = "yes"
+repo = "Comfy-Org/Depth-Anything-3"
+revision = "8265be070134dc7459217308cdc03109bde199b0"
+
+[[model.file]]
+path = "geometry_estimation/depth_anything_3_mono_large.safetensors"
+dest = "geometry_estimation/depth_anything_3_mono_large.safetensors"
+size = 1336748056
+sha256 = "9b44eda5bedba5b4e125686fdb79d1db309c1b9785277576eb930f885b008f96"
+
+[[model]]
+id = "real-esrgan"
+name = "Real-ESRGAN x4plus"
+use = "Enlarging images"
+licence = "BSD-3-Clause"
+commercial = "yes"
+repo = "Comfy-Org/Real-ESRGAN_repackaged"
+revision = "5fd49b7b278836f48af63ecd314d0f98ab336105"
+
+[[model.file]]
+path = "RealESRGAN_x4plus.safetensors"
+dest = "upscale_models/RealESRGAN_x4plus.safetensors"
+size = 66857836
+sha256 = "37f9a931c215f040aa6d50f711f2cb115f713c46df1d0d6469a8bd7bfe9a60bb"
+
+[[model]]
+id = "sdxl-base"
+name = "Stable Diffusion XL"
+use = "Base for SDXL LoRAs. Other SDXL checkpoints can be added from Civitai"
+licence = "CreativeML Open RAIL++-M"
+family = "SDXL"
+commercial = "yes"
+repo = "stabilityai/stable-diffusion-xl-base-1.0"
+revision = "462165984030d82259a11f4367a4eed129e94a7b"
+
+[[model.file]]
+path = "sd_xl_base_1.0_0.9vae.safetensors"
+dest = "checkpoints/sd_xl_base_1.0_0.9vae.safetensors"
+size = 6938078334
+sha256 = "e6bb9ea85bbf7bf6478a7c6d18b71246f22e95d41bcdd80ed40aa212c33cfeff"
+
+[[model]]
+id = "comfy-tatami"
+name = "Comfy Tatami"
+use = "Material maps from a texture: colour, relief, height, roughness, occlusion"
+licence = "Apache-2.0"
+commercial = "yes"
+repo = "Comfy-Org/Comfy-Tatami"
+revision = "d80a590524a01086eb7b2dd6af3bdcbc0a3dd085"
+
+[[model.file]]
+path = "diffusion_models/qwen_image_edit_2509_int8_convrot.safetensors"
+dest = "diffusion_models/qwen_image_edit_2509_int8_convrot.safetensors"
+size = 20499083752
+sha256 = "638402843782296122f42f2ff557a63a9535c4fbc3f6978308042c8d0f4012b4"
+
+[[model.file]]
+path = "loras/comfy_tatami_basecolor.safetensors"
+dest = "loras/tatami/comfy_tatami_basecolor.safetensors"
+size = 1703764632
+sha256 = "fb97e312b490a2e073da00caaa06e5d188870d07ca9525c8b793ffd75b84696b"
+
+[[model.file]]
+path = "loras/comfy_tatami_normal.safetensors"
+dest = "loras/tatami/comfy_tatami_normal.safetensors"
+size = 1703764632
+sha256 = "abf70eb210157341aa0fb68da64f84e589fa51c8a7b2e23bab519998f5e60a67"
+
+[[model.file]]
+path = "loras/comfy_tatami_height.safetensors"
+dest = "loras/tatami/comfy_tatami_height.safetensors"
+size = 1703764632
+sha256 = "f609663cd0172cd1a3afdaa8298edde8880d8eaad81603a9cf468bc917a3005d"
+
+[[model.file]]
+path = "loras/comfy_tatami_roughness.safetensors"
+dest = "loras/tatami/comfy_tatami_roughness.safetensors"
+size = 1703764632
+sha256 = "f77284ce4e47e8c75f8514667d76ff1974cde3435673188e3930834587c0beaa"
+
+[[model.file]]
+path = "loras/comfy_tatami_ao.safetensors"
+dest = "loras/tatami/comfy_tatami_ao.safetensors"
+size = 1703764632
+sha256 = "42da1fdc5b1a8532a60c9558a0e2276f78362e2576257588ea64e30f27b98b5c"
+
+[[model.file]]
+path = "embeddings/marigold_v2_albedo_conditioning.safetensors"
+dest = "embeddings/marigold_v2_albedo_conditioning.safetensors"
+size = 2573432
+sha256 = "f3d70cc7d4d37743e3f4da197b97a2d2847a8a172a50f86112642ecfa99834fd"
+
+[[model.file]]
+path = "embeddings/marigold_v2_depth_conditioning.safetensors"
+dest = "embeddings/marigold_v2_depth_conditioning.safetensors"
+size = 2422904
+sha256 = "9f5c00a2df993136c541cdbc37bcfb81ab1ba81adaec25bfb9cbfff81edd7c9c"
+
+[[model.file]]
+path = "embeddings/marigold_v2_normals_conditioning.safetensors"
+dest = "embeddings/marigold_v2_normals_conditioning.safetensors"
+size = 2537592
+sha256 = "a0f82526b471482dfb2c2403aa63582f7732241d706f1f5b0daeda88762eeb5f"
+
+[[model.file]]
+path = "vae/marigold_v2_albedo_vae.safetensors"
+dest = "vae/marigold_v2_albedo_vae.safetensors"
+size = 253806278
+sha256 = "91524d3ecafcbb25ceea3d7a76b09581eb27664fb1ba09996db3da2b1f91563f"
+
+[[model.file]]
+path = "vae/marigold_v2_depth_log_stage2_vae.safetensors"
+dest = "vae/marigold_v2_depth_log_stage2_vae.safetensors"
+size = 253806278
+sha256 = "0c1a95f7410678a93b59ba42b3a069f50b54ff9f6e35525699eb8fcd63ce332c"
+
+[[model.file]]
+path = "vae/marigold_v2_normals_vae.safetensors"
+dest = "vae/marigold_v2_normals_vae.safetensors"
+size = 253806278
+sha256 = "66db6213a47b53e8835df48c9977f06cd74c9a973c6f0ac4d65a725de03add71"

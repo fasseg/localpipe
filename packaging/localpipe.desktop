@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=localpipe
+Comment=Make images, 3D models and game materials on your own computer
+Exec=localpipe
+Icon=localpipe
+Terminal=false
+Categories=Graphics;3DGraphics;
+Keywords=AI;image;texture;material;3D;game;
+StartupWMClass=localpipe

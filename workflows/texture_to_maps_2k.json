@@ -1,0 +1,1130 @@
+{
+  "description": "Doubles the size of a texture, then works out how its surface reflects light",
+  "models": [
+    "z-image-turbo-int8",
+    "real-esrgan",
+    "comfy-tatami"
+  ],
+  "params": {
+    "prompt": [
+      "text",
+      "text"
+    ],
+    "seed": [
+      "sample",
+      "seed"
+    ],
+    "steps": [
+      "sample",
+      "steps"
+    ],
+    "image": [
+      "load",
+      "image"
+    ],
+    "strength": [
+      "sample",
+      "denoise"
+    ],
+    "tile_x": [
+      "tiles_x",
+      "value"
+    ],
+    "tile_y": [
+      "tiles_y",
+      "value"
+    ]
+  },
+  "outputs": {
+    "base_color": "save_base_color",
+    "normal": "save_normal",
+    "height": "save_height",
+    "roughness": "save_roughness",
+    "occlusion": "save_occlusion"
+  },
+  "lora_slot": {
+    "model": [
+      "unet",
+      0
+    ],
+    "clip": [
+      "clip",
+      0
+    ]
+  },
+  "graph": {
+    "tiles_x": {
+      "class_type": "PrimitiveBoolean",
+      "inputs": {
+        "value": true
+      },
+      "_meta": {
+        "title": "Read texture"
+      }
+    },
+    "tiles_y": {
+      "class_type": "PrimitiveBoolean",
+      "inputs": {
+        "value": true
+      },
+      "_meta": {
+        "title": "Read texture"
+      }
+    },
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "z_image_turbo_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+        "type": "lumina2",
+        "device": "default"
+      },
+      "_meta": {
+        "title": "Load text encoder"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "ae.safetensors"
+      },
+      "_meta": {
+        "title": "Load VAE"
+      }
+    },
+    "text": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "clip",
+          0
+        ],
+        "text": ""
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "negative": {
+      "class_type": "ConditioningZeroOut",
+      "inputs": {
+        "conditioning": [
+          "text",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "shift": {
+      "class_type": "ModelSamplingAuraFlow",
+      "inputs": {
+        "model": [
+          "wrap",
+          0
+        ],
+        "shift": 3.0
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "load": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": ""
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "upscale_model": {
+      "class_type": "UpscaleModelLoader",
+      "inputs": {
+        "model_name": "RealESRGAN_x4plus.safetensors"
+      },
+      "_meta": {
+        "title": "Load upscaler"
+      }
+    },
+    "shrink": {
+      "class_type": "ImageScaleBy",
+      "inputs": {
+        "image": [
+          "border",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "scale_by": 0.5
+      },
+      "_meta": {
+        "title": "Enlarge"
+      }
+    },
+    "enlarge": {
+      "class_type": "ImageUpscaleWithModel",
+      "inputs": {
+        "upscale_model": [
+          "upscale_model",
+          0
+        ],
+        "image": [
+          "shrink",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Enlarge"
+      }
+    },
+    "encode": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "cut",
+          0
+        ],
+        "vae": [
+          "wrap_vae",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Read picture"
+      }
+    },
+    "sample": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "shift",
+          0
+        ],
+        "positive": [
+          "text",
+          0
+        ],
+        "negative": [
+          "negative",
+          0
+        ],
+        "latent_image": [
+          "encode",
+          0
+        ],
+        "seed": 0,
+        "steps": 3,
+        "cfg": 1.0,
+        "sampler_name": "dpmpp_2m_sde",
+        "scheduler": "beta",
+        "denoise": 0.2
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample",
+          0
+        ],
+        "vae": [
+          "wrap_vae",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Decode image"
+      }
+    },
+    "wrap": {
+      "class_type": "SeamlessTiling",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "tile_x": [
+          "tiles_x",
+          0
+        ],
+        "tile_y": [
+          "tiles_y",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "wrap_vae": {
+      "class_type": "SeamlessTilingVAE",
+      "inputs": {
+        "vae": [
+          "vae",
+          0
+        ],
+        "tile_x": [
+          "tiles_x",
+          0
+        ],
+        "tile_y": [
+          "tiles_y",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Load VAE"
+      }
+    },
+    "twice": {
+      "class_type": "ImageOffset",
+      "inputs": {
+        "image": [
+          "load",
+          0
+        ],
+        "unit": "percent",
+        "unit.offset_x": 0.0,
+        "unit.offset_y": 0.0,
+        "repeat_x": 2,
+        "repeat_y": 2
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "border": {
+      "class_type": "ImageCrop",
+      "inputs": {
+        "image": [
+          "twice",
+          0
+        ],
+        "width": 1152,
+        "height": 1152,
+        "x": 960,
+        "y": 960
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "cut": {
+      "class_type": "ImageCrop",
+      "inputs": {
+        "image": [
+          "enlarge",
+          0
+        ],
+        "width": 2048,
+        "height": 2048,
+        "x": 128,
+        "y": 128
+      },
+      "_meta": {
+        "title": "Enlarge picture"
+      }
+    },
+    "unet_maps": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "qwen_image_edit_2509_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "wrap_maps": {
+      "class_type": "SeamlessTiling",
+      "inputs": {
+        "model": [
+          "unet_maps",
+          0
+        ],
+        "tile_x": [
+          "tiles_x",
+          0
+        ],
+        "tile_y": [
+          "tiles_y",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "shift_maps": {
+      "class_type": "ModelSamplingAuraFlow",
+      "inputs": {
+        "model": [
+          "wrap_maps",
+          0
+        ],
+        "shift": 1.73,
+        "sampling": "img_to_img_velocity"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "no_noise": {
+      "class_type": "DisableNoise",
+      "inputs": {},
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "sampler": {
+      "class_type": "KSamplerSelect",
+      "inputs": {
+        "sampler_name": "euler"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "one_step": {
+      "class_type": "ManualSigmas",
+      "inputs": {
+        "sigmas": "0.5, 0"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "vae_albedo": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "marigold_v2_albedo_vae.safetensors"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "wrap_albedo": {
+      "class_type": "SeamlessTilingVAE",
+      "inputs": {
+        "vae": [
+          "vae_albedo",
+          0
+        ],
+        "tile_x": [
+          "tiles_x",
+          0
+        ],
+        "tile_y": [
+          "tiles_y",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "hint_albedo": {
+      "class_type": "ConditioningLoader",
+      "inputs": {
+        "conditioning_name": "marigold_v2_albedo_conditioning.safetensors"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "read_albedo": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "decode",
+          0
+        ],
+        "vae": [
+          "wrap_albedo",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Read texture"
+      }
+    },
+    "vae_depth": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "marigold_v2_depth_log_stage2_vae.safetensors"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "wrap_depth": {
+      "class_type": "SeamlessTilingVAE",
+      "inputs": {
+        "vae": [
+          "vae_depth",
+          0
+        ],
+        "tile_x": [
+          "tiles_x",
+          0
+        ],
+        "tile_y": [
+          "tiles_y",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "hint_depth": {
+      "class_type": "ConditioningLoader",
+      "inputs": {
+        "conditioning_name": "marigold_v2_depth_conditioning.safetensors"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "read_depth": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "decode",
+          0
+        ],
+        "vae": [
+          "wrap_depth",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Read texture"
+      }
+    },
+    "vae_normals": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "marigold_v2_normals_vae.safetensors"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "wrap_normals": {
+      "class_type": "SeamlessTilingVAE",
+      "inputs": {
+        "vae": [
+          "vae_normals",
+          0
+        ],
+        "tile_x": [
+          "tiles_x",
+          0
+        ],
+        "tile_y": [
+          "tiles_y",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "hint_normals": {
+      "class_type": "ConditioningLoader",
+      "inputs": {
+        "conditioning_name": "marigold_v2_normals_conditioning.safetensors"
+      },
+      "_meta": {
+        "title": "Load material model"
+      }
+    },
+    "read_normals": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "decode",
+          0
+        ],
+        "vae": [
+          "wrap_normals",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Read texture"
+      }
+    },
+    "lora_base_color": {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": [
+          "shift_maps",
+          0
+        ],
+        "lora_name": "tatami/comfy_tatami_basecolor.safetensors",
+        "strength_model": 1.0
+      },
+      "_meta": {
+        "title": "Find the colour"
+      }
+    },
+    "guide_base_color": {
+      "class_type": "BasicGuider",
+      "inputs": {
+        "model": [
+          "lora_base_color",
+          0
+        ],
+        "conditioning": [
+          "hint_albedo",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the colour"
+      }
+    },
+    "sample_base_color": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "no_noise",
+          0
+        ],
+        "guider": [
+          "guide_base_color",
+          0
+        ],
+        "sampler": [
+          "sampler",
+          0
+        ],
+        "sigmas": [
+          "one_step",
+          0
+        ],
+        "latent_image": [
+          "read_albedo",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the colour"
+      }
+    },
+    "decode_base_color": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample_base_color",
+          0
+        ],
+        "vae": [
+          "wrap_albedo",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the colour"
+      }
+    },
+    "finish_base_color": {
+      "class_type": "MarigoldV2PostProcess",
+      "inputs": {
+        "image": [
+          "decode_base_color",
+          0
+        ],
+        "prediction": "albedo"
+      },
+      "_meta": {
+        "title": "Find the colour"
+      }
+    },
+    "match_hue": {
+      "class_type": "ColorTransfer",
+      "inputs": {
+        "image_target": [
+          "finish_base_color",
+          0
+        ],
+        "image_ref": [
+          "decode",
+          0
+        ],
+        "method": "reinhard_lab",
+        "source_stats": "per_frame",
+        "strength": 1.0
+      },
+      "_meta": {
+        "title": "Find the colour"
+      }
+    },
+    "split_hue": {
+      "class_type": "ImageRGBToYUV",
+      "inputs": {
+        "image": [
+          "match_hue",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the colour"
+      }
+    },
+    "split_light": {
+      "class_type": "ImageRGBToYUV",
+      "inputs": {
+        "image": [
+          "finish_base_color",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the colour"
+      }
+    },
+    "join_colour": {
+      "class_type": "ImageYUVToRGB",
+      "inputs": {
+        "Y": [
+          "split_light",
+          0
+        ],
+        "U": [
+          "split_hue",
+          1
+        ],
+        "V": [
+          "split_hue",
+          2
+        ]
+      },
+      "_meta": {
+        "title": "Find the colour"
+      }
+    },
+    "save_base_color": {
+      "class_type": "SaveImageAdvanced",
+      "inputs": {
+        "images": [
+          "join_colour",
+          0
+        ],
+        "filename_prefix": "map_base_color",
+        "format": "png",
+        "format.bit_depth": "8-bit",
+        "format.input_color_space": "sRGB",
+        "format.channels": "RGB (3 channels)"
+      },
+      "_meta": {
+        "title": "Save material"
+      }
+    },
+    "lora_roughness": {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": [
+          "shift_maps",
+          0
+        ],
+        "lora_name": "tatami/comfy_tatami_roughness.safetensors",
+        "strength_model": 1.0
+      },
+      "_meta": {
+        "title": "Find the roughness"
+      }
+    },
+    "guide_roughness": {
+      "class_type": "BasicGuider",
+      "inputs": {
+        "model": [
+          "lora_roughness",
+          0
+        ],
+        "conditioning": [
+          "hint_albedo",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the roughness"
+      }
+    },
+    "sample_roughness": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "no_noise",
+          0
+        ],
+        "guider": [
+          "guide_roughness",
+          0
+        ],
+        "sampler": [
+          "sampler",
+          0
+        ],
+        "sigmas": [
+          "one_step",
+          0
+        ],
+        "latent_image": [
+          "read_albedo",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the roughness"
+      }
+    },
+    "decode_roughness": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample_roughness",
+          0
+        ],
+        "vae": [
+          "wrap_albedo",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the roughness"
+      }
+    },
+    "save_roughness": {
+      "class_type": "SaveImageAdvanced",
+      "inputs": {
+        "images": [
+          "decode_roughness",
+          0
+        ],
+        "filename_prefix": "map_roughness",
+        "format": "png",
+        "format.bit_depth": "8-bit",
+        "format.input_color_space": "sRGB",
+        "format.channels": "grayscale (1 channel)"
+      },
+      "_meta": {
+        "title": "Save material"
+      }
+    },
+    "lora_height": {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": [
+          "shift_maps",
+          0
+        ],
+        "lora_name": "tatami/comfy_tatami_height.safetensors",
+        "strength_model": 1.0
+      },
+      "_meta": {
+        "title": "Find the height"
+      }
+    },
+    "guide_height": {
+      "class_type": "BasicGuider",
+      "inputs": {
+        "model": [
+          "lora_height",
+          0
+        ],
+        "conditioning": [
+          "hint_depth",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the height"
+      }
+    },
+    "sample_height": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "no_noise",
+          0
+        ],
+        "guider": [
+          "guide_height",
+          0
+        ],
+        "sampler": [
+          "sampler",
+          0
+        ],
+        "sigmas": [
+          "one_step",
+          0
+        ],
+        "latent_image": [
+          "read_depth",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the height"
+      }
+    },
+    "decode_height": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample_height",
+          0
+        ],
+        "vae": [
+          "wrap_depth",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the height"
+      }
+    },
+    "finish_height": {
+      "class_type": "MarigoldV2PostProcess",
+      "inputs": {
+        "image": [
+          "decode_height",
+          0
+        ],
+        "prediction": "depth"
+      },
+      "_meta": {
+        "title": "Find the height"
+      }
+    },
+    "save_height": {
+      "class_type": "SaveImageAdvanced",
+      "inputs": {
+        "images": [
+          "finish_height",
+          0
+        ],
+        "filename_prefix": "map_height",
+        "format": "png",
+        "format.bit_depth": "16-bit",
+        "format.input_color_space": "sRGB",
+        "format.channels": "grayscale (1 channel)"
+      },
+      "_meta": {
+        "title": "Save material"
+      }
+    },
+    "lora_occlusion": {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": [
+          "shift_maps",
+          0
+        ],
+        "lora_name": "tatami/comfy_tatami_ao.safetensors",
+        "strength_model": 1.0
+      },
+      "_meta": {
+        "title": "Find the gaps"
+      }
+    },
+    "guide_occlusion": {
+      "class_type": "BasicGuider",
+      "inputs": {
+        "model": [
+          "lora_occlusion",
+          0
+        ],
+        "conditioning": [
+          "hint_depth",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the gaps"
+      }
+    },
+    "sample_occlusion": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "no_noise",
+          0
+        ],
+        "guider": [
+          "guide_occlusion",
+          0
+        ],
+        "sampler": [
+          "sampler",
+          0
+        ],
+        "sigmas": [
+          "one_step",
+          0
+        ],
+        "latent_image": [
+          "read_depth",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the gaps"
+      }
+    },
+    "decode_occlusion": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample_occlusion",
+          0
+        ],
+        "vae": [
+          "wrap_depth",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the gaps"
+      }
+    },
+    "save_occlusion": {
+      "class_type": "SaveImageAdvanced",
+      "inputs": {
+        "images": [
+          "decode_occlusion",
+          0
+        ],
+        "filename_prefix": "map_occlusion",
+        "format": "png",
+        "format.bit_depth": "8-bit",
+        "format.input_color_space": "sRGB",
+        "format.channels": "grayscale (1 channel)"
+      },
+      "_meta": {
+        "title": "Save material"
+      }
+    },
+    "lora_normal": {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": [
+          "shift_maps",
+          0
+        ],
+        "lora_name": "tatami/comfy_tatami_normal.safetensors",
+        "strength_model": 1.0
+      },
+      "_meta": {
+        "title": "Find the relief"
+      }
+    },
+    "guide_normal": {
+      "class_type": "BasicGuider",
+      "inputs": {
+        "model": [
+          "lora_normal",
+          0
+        ],
+        "conditioning": [
+          "hint_normals",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the relief"
+      }
+    },
+    "sample_normal": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "no_noise",
+          0
+        ],
+        "guider": [
+          "guide_normal",
+          0
+        ],
+        "sampler": [
+          "sampler",
+          0
+        ],
+        "sigmas": [
+          "one_step",
+          0
+        ],
+        "latent_image": [
+          "read_normals",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the relief"
+      }
+    },
+    "decode_normal": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample_normal",
+          0
+        ],
+        "vae": [
+          "wrap_normals",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Find the relief"
+      }
+    },
+    "finish_normal": {
+      "class_type": "MarigoldV2PostProcess",
+      "inputs": {
+        "image": [
+          "decode_normal",
+          0
+        ],
+        "prediction": "normals"
+      },
+      "_meta": {
+        "title": "Find the relief"
+      }
+    },
+    "save_normal": {
+      "class_type": "SaveImageAdvanced",
+      "inputs": {
+        "images": [
+          "finish_normal",
+          0
+        ],
+        "filename_prefix": "map_normal",
+        "format": "png",
+        "format.bit_depth": "8-bit",
+        "format.input_color_space": "sRGB",
+        "format.channels": "RGB (3 channels)"
+      },
+      "_meta": {
+        "title": "Save material"
+      }
+    }
+  }
+}

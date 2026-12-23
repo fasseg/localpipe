@@ -1,0 +1,204 @@
+{
+  "description": "Changes a picture with an SDXL checkpoint",
+  "models": [],
+  "params": {
+    "checkpoint": [
+      "checkpoint",
+      "ckpt_name"
+    ],
+    "prompt": [
+      "text",
+      "text"
+    ],
+    "negative": [
+      "negative",
+      "text"
+    ],
+    "seed": [
+      "sample",
+      "seed"
+    ],
+    "steps": [
+      "sample",
+      "steps"
+    ],
+    "cfg": [
+      "sample",
+      "cfg"
+    ],
+    "sampler": [
+      "sample",
+      "sampler_name"
+    ],
+    "scheduler": [
+      "sample",
+      "scheduler"
+    ],
+    "width": [
+      "fit",
+      "width"
+    ],
+    "height": [
+      "fit",
+      "height"
+    ],
+    "image": [
+      "load",
+      "image"
+    ],
+    "strength": [
+      "sample",
+      "denoise"
+    ]
+  },
+  "outputs": {
+    "image": "save"
+  },
+  "lora_slot": {
+    "model": [
+      "checkpoint",
+      0
+    ],
+    "clip": [
+      "checkpoint",
+      1
+    ]
+  },
+  "graph": {
+    "checkpoint": {
+      "class_type": "CheckpointLoaderSimple",
+      "inputs": {
+        "ckpt_name": "sd_xl_base_1.0_0.9vae.safetensors"
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "text": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "checkpoint",
+          1
+        ],
+        "text": ""
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "negative": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "checkpoint",
+          1
+        ],
+        "text": ""
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "sample": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "checkpoint",
+          0
+        ],
+        "positive": [
+          "text",
+          0
+        ],
+        "negative": [
+          "negative",
+          0
+        ],
+        "latent_image": [
+          "encode",
+          0
+        ],
+        "seed": 0,
+        "steps": 28,
+        "cfg": 5.5,
+        "sampler_name": "dpmpp_2m_sde",
+        "scheduler": "karras",
+        "denoise": 0.6
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample",
+          0
+        ],
+        "vae": [
+          "checkpoint",
+          2
+        ]
+      },
+      "_meta": {
+        "title": "Decode image"
+      }
+    },
+    "save": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "decode",
+          0
+        ],
+        "filename_prefix": "image"
+      },
+      "_meta": {
+        "title": "Save image"
+      }
+    },
+    "load": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": ""
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "fit": {
+      "class_type": "ImageScale",
+      "inputs": {
+        "image": [
+          "load",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "width": 1024,
+        "height": 1024,
+        "crop": "center"
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "encode": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "fit",
+          0
+        ],
+        "vae": [
+          "checkpoint",
+          2
+        ]
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    }
+  }
+}

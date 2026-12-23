@@ -1,0 +1,269 @@
+{
+  "description": "Edits 3 picture(s) with words, with Qwen-Image-2.1 Turbo",
+  "models": [
+    "qwen-image-2.1-turbo-int8"
+  ],
+  "params": {
+    "prompt": [
+      "text",
+      "prompt"
+    ],
+    "seed": [
+      "noise",
+      "noise_seed"
+    ],
+    "width": [
+      "latent",
+      "width"
+    ],
+    "height": [
+      "latent",
+      "height"
+    ],
+    "image_1": [
+      "load_1",
+      "image"
+    ],
+    "image_2": [
+      "load_2",
+      "image"
+    ],
+    "image_3": [
+      "load_3",
+      "image"
+    ]
+  },
+  "outputs": {
+    "image": "save"
+  },
+  "lora_slot": {
+    "model": [
+      "unet",
+      0
+    ],
+    "clip": [
+      "clip",
+      0
+    ]
+  },
+  "graph": {
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "qwen_image_2.1_turbo_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+        "type": "qwen_image",
+        "device": "default"
+      },
+      "_meta": {
+        "title": "Load text encoder"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+      },
+      "_meta": {
+        "title": "Load VAE"
+      }
+    },
+    "load_1": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": ""
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "load_2": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": ""
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "load_3": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": ""
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "text": {
+      "class_type": "TextEncodeQwenImage21",
+      "inputs": {
+        "clip": [
+          "clip",
+          0
+        ],
+        "prompt": "",
+        "negative_prompt": "",
+        "resolution": 1024,
+        "vae": [
+          "vae",
+          0
+        ],
+        "images.image_1": [
+          "load_1",
+          0
+        ],
+        "images.image_2": [
+          "load_2",
+          0
+        ],
+        "images.image_3": [
+          "load_3",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "cache": {
+      "class_type": "QwenImage21Cache",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "device": "auto",
+        "dtype": "default"
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "guider": {
+      "class_type": "CFGGuider",
+      "inputs": {
+        "model": [
+          "cache",
+          0
+        ],
+        "positive": [
+          "text",
+          0
+        ],
+        "negative": [
+          "text",
+          1
+        ],
+        "cfg": 1.0
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "noise": {
+      "class_type": "RandomNoise",
+      "inputs": {
+        "noise_seed": 0
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "sampler": {
+      "class_type": "KSamplerSelect",
+      "inputs": {
+        "sampler_name": "euler"
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "sigmas": {
+      "class_type": "ManualSigmas",
+      "inputs": {
+        "sigmas": "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "latent": {
+      "class_type": "EmptyLatentImage",
+      "inputs": {
+        "width": 1024,
+        "height": 1024,
+        "batch_size": 1
+      },
+      "_meta": {
+        "title": "Prepare canvas"
+      }
+    },
+    "sample": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "noise",
+          0
+        ],
+        "guider": [
+          "guider",
+          0
+        ],
+        "sampler": [
+          "sampler",
+          0
+        ],
+        "sigmas": [
+          "sigmas",
+          0
+        ],
+        "latent_image": [
+          "latent",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Decode image"
+      }
+    },
+    "save": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "decode",
+          0
+        ],
+        "filename_prefix": "image"
+      },
+      "_meta": {
+        "title": "Save image"
+      }
+    }
+  }
+}

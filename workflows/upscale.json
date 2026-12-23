@@ -1,0 +1,271 @@
+{
+  "description": "Enlarges a picture and adds fine detail",
+  "models": [
+    "z-image-turbo-int8",
+    "real-esrgan"
+  ],
+  "params": {
+    "prompt": [
+      "text",
+      "text"
+    ],
+    "seed": [
+      "sample",
+      "seed"
+    ],
+    "steps": [
+      "sample",
+      "steps"
+    ],
+    "unet": [
+      "unet",
+      "unet_name"
+    ],
+    "image": [
+      "load",
+      "image"
+    ],
+    "width": [
+      "resize",
+      "width"
+    ],
+    "height": [
+      "resize",
+      "height"
+    ],
+    "strength": [
+      "sample",
+      "denoise"
+    ]
+  },
+  "outputs": {
+    "image": "save"
+  },
+  "lora_slot": {
+    "model": [
+      "unet",
+      0
+    ],
+    "clip": [
+      "clip",
+      0
+    ]
+  },
+  "graph": {
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "z_image_turbo_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+        "type": "lumina2",
+        "device": "default"
+      },
+      "_meta": {
+        "title": "Load text encoder"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "ae.safetensors"
+      },
+      "_meta": {
+        "title": "Load VAE"
+      }
+    },
+    "text": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "clip",
+          0
+        ],
+        "text": ""
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "negative": {
+      "class_type": "ConditioningZeroOut",
+      "inputs": {
+        "conditioning": [
+          "text",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "shift": {
+      "class_type": "ModelSamplingAuraFlow",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "shift": 3.0
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "load": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": ""
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "upscale_model": {
+      "class_type": "UpscaleModelLoader",
+      "inputs": {
+        "model_name": "RealESRGAN_x4plus.safetensors"
+      },
+      "_meta": {
+        "title": "Load upscaler"
+      }
+    },
+    "shrink": {
+      "class_type": "ImageScaleBy",
+      "inputs": {
+        "image": [
+          "load",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "scale_by": 0.5
+      },
+      "_meta": {
+        "title": "Enlarge"
+      }
+    },
+    "enlarge": {
+      "class_type": "ImageUpscaleWithModel",
+      "inputs": {
+        "upscale_model": [
+          "upscale_model",
+          0
+        ],
+        "image": [
+          "shrink",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Enlarge"
+      }
+    },
+    "resize": {
+      "class_type": "ImageScale",
+      "inputs": {
+        "image": [
+          "enlarge",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "width": 2048,
+        "height": 2048,
+        "crop": "center"
+      },
+      "_meta": {
+        "title": "Enlarge"
+      }
+    },
+    "encode": {
+      "class_type": "VAEEncodeTiled",
+      "inputs": {
+        "pixels": [
+          "resize",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ],
+        "tile_size": 1024,
+        "overlap": 64,
+        "temporal_size": 64,
+        "temporal_overlap": 8
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "sample": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "shift",
+          0
+        ],
+        "positive": [
+          "text",
+          0
+        ],
+        "negative": [
+          "negative",
+          0
+        ],
+        "latent_image": [
+          "encode",
+          0
+        ],
+        "seed": 0,
+        "steps": 3,
+        "cfg": 1.0,
+        "sampler_name": "dpmpp_2m_sde",
+        "scheduler": "beta",
+        "denoise": 0.2
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecodeTiled",
+      "inputs": {
+        "samples": [
+          "sample",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ],
+        "tile_size": 1024,
+        "overlap": 64,
+        "temporal_size": 64,
+        "temporal_overlap": 8
+      },
+      "_meta": {
+        "title": "Decode image"
+      }
+    },
+    "save": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "decode",
+          0
+        ],
+        "filename_prefix": "image"
+      },
+      "_meta": {
+        "title": "Save image"
+      }
+    }
+  }
+}

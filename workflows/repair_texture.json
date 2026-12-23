@@ -1,0 +1,476 @@
+{
+  "description": "Makes a picture seamless by painting its edges again",
+  "models": [
+    "z-image-turbo-int8"
+  ],
+  "params": {
+    "prompt": [
+      "text",
+      "text"
+    ],
+    "seed": [
+      "sample",
+      "seed"
+    ],
+    "steps": [
+      "sample",
+      "steps"
+    ],
+    "unet": [
+      "unet",
+      "unet_name"
+    ],
+    "image": [
+      "load",
+      "image"
+    ],
+    "strength": [
+      "sample",
+      "denoise"
+    ],
+    "tile_x": [
+      "tiles_x",
+      "value"
+    ],
+    "tile_y": [
+      "tiles_y",
+      "value"
+    ]
+  },
+  "outputs": {
+    "texture": "save"
+  },
+  "lora_slot": {
+    "model": [
+      "unet",
+      0
+    ],
+    "clip": [
+      "clip",
+      0
+    ]
+  },
+  "graph": {
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "z_image_turbo_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+        "type": "lumina2",
+        "device": "default"
+      },
+      "_meta": {
+        "title": "Load text encoder"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "ae.safetensors"
+      },
+      "_meta": {
+        "title": "Load VAE"
+      }
+    },
+    "text": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "clip",
+          0
+        ],
+        "text": ""
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "negative": {
+      "class_type": "ConditioningZeroOut",
+      "inputs": {
+        "conditioning": [
+          "text",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "shift": {
+      "class_type": "ModelSamplingAuraFlow",
+      "inputs": {
+        "model": [
+          "wrap",
+          0
+        ],
+        "shift": 3.0
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "load": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": ""
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "fit": {
+      "class_type": "ImageScale",
+      "inputs": {
+        "image": [
+          "load",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "width": 1024,
+        "height": 1024,
+        "crop": "center"
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "encode": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "centre",
+          0
+        ],
+        "vae": [
+          "wrap_vae",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "masked": {
+      "class_type": "SetLatentNoiseMask",
+      "inputs": {
+        "samples": [
+          "encode",
+          0
+        ],
+        "mask": [
+          "soft",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "sample": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "soft_steps",
+          0
+        ],
+        "positive": [
+          "text",
+          0
+        ],
+        "negative": [
+          "negative",
+          0
+        ],
+        "latent_image": [
+          "masked",
+          0
+        ],
+        "seed": 0,
+        "steps": 8,
+        "cfg": 1.0,
+        "sampler_name": "res_multistep",
+        "scheduler": "simple",
+        "denoise": 1.0
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample",
+          0
+        ],
+        "vae": [
+          "wrap_vae",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Decode image"
+      }
+    },
+    "blur": {
+      "class_type": "ImageBlur",
+      "inputs": {
+        "image": [
+          "cross_image",
+          0
+        ],
+        "blur_radius": 20,
+        "sigma": 10.0
+      },
+      "_meta": {
+        "title": "Blend edges"
+      }
+    },
+    "soft": {
+      "class_type": "ImageToMask",
+      "inputs": {
+        "image": [
+          "blur",
+          0
+        ],
+        "channel": "red"
+      },
+      "_meta": {
+        "title": "Blend edges"
+      }
+    },
+    "blend": {
+      "class_type": "ImageCompositeMasked",
+      "inputs": {
+        "destination": [
+          "centre",
+          0
+        ],
+        "source": [
+          "decode",
+          0
+        ],
+        "x": 0,
+        "y": 0,
+        "resize_source": false,
+        "mask": [
+          "soft",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Blend edges"
+      }
+    },
+    "save": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "back",
+          0
+        ],
+        "filename_prefix": "texture"
+      },
+      "_meta": {
+        "title": "Save image"
+      }
+    },
+    "wrap": {
+      "class_type": "SeamlessTiling",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "tile_x": [
+          "tiles_x",
+          0
+        ],
+        "tile_y": [
+          "tiles_y",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "wrap_vae": {
+      "class_type": "SeamlessTilingVAE",
+      "inputs": {
+        "vae": [
+          "vae",
+          0
+        ],
+        "tile_x": [
+          "tiles_x",
+          0
+        ],
+        "tile_y": [
+          "tiles_y",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Load VAE"
+      }
+    },
+    "centre": {
+      "class_type": "ImageOffset",
+      "inputs": {
+        "image": [
+          "fit",
+          0
+        ],
+        "unit": "percent",
+        "unit.offset_x": 50.0,
+        "unit.offset_y": 50.0,
+        "repeat_x": 1,
+        "repeat_y": 1
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "all": {
+      "class_type": "SolidMask",
+      "inputs": {
+        "value": 1.0,
+        "width": 1024,
+        "height": 1024
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "inner": {
+      "class_type": "SolidMask",
+      "inputs": {
+        "value": 0.0,
+        "width": 864,
+        "height": 864
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "frame": {
+      "class_type": "MaskComposite",
+      "inputs": {
+        "destination": [
+          "all",
+          0
+        ],
+        "source": [
+          "inner",
+          0
+        ],
+        "x": 80,
+        "y": 80,
+        "operation": "multiply"
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "frame_image": {
+      "class_type": "MaskToImage",
+      "inputs": {
+        "mask": [
+          "frame",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "cross_image": {
+      "class_type": "ImageOffset",
+      "inputs": {
+        "image": [
+          "frame_image",
+          0
+        ],
+        "unit": "percent",
+        "unit.offset_x": 50.0,
+        "unit.offset_y": 50.0,
+        "repeat_x": 1,
+        "repeat_y": 1
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "cross": {
+      "class_type": "ImageToMask",
+      "inputs": {
+        "image": [
+          "cross_image",
+          0
+        ],
+        "channel": "red"
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "soft_steps": {
+      "class_type": "DifferentialDiffusion",
+      "inputs": {
+        "model": [
+          "shift",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "tiles_x": {
+      "class_type": "PrimitiveBoolean",
+      "inputs": {
+        "value": true
+      },
+      "_meta": {
+        "title": "Prepare canvas"
+      }
+    },
+    "tiles_y": {
+      "class_type": "PrimitiveBoolean",
+      "inputs": {
+        "value": true
+      },
+      "_meta": {
+        "title": "Prepare canvas"
+      }
+    },
+    "back": {
+      "class_type": "ImageOffset",
+      "inputs": {
+        "image": [
+          "blend",
+          0
+        ],
+        "unit": "percent",
+        "unit.offset_x": -50.0,
+        "unit.offset_y": -50.0,
+        "repeat_x": 1,
+        "repeat_y": 1
+      },
+      "_meta": {
+        "title": "Save image"
+      }
+    }
+  }
+}

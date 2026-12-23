@@ -1,0 +1,65 @@
+# Starting points on the Create page. {prompt} is replaced by what you type.
+# Add your own by copying a block. Sizes must be multiples of 16.
+
+[[preset]]
+id = "photo-person"
+name = "Photo of a person"
+description = "Realistic portrait with natural skin"
+template = "Candid photograph of {prompt}, natural skin texture with visible pores, soft window light, 85mm lens, shallow depth of field, true-to-life colors"
+negative = "illustration, painting, 3d render, plastic skin, airbrushed, deformed hands, text, watermark"
+width = 896
+height = 1152
+
+[[preset]]
+id = "photo-scene"
+name = "Photo of a place"
+description = "Realistic landscape or interior"
+template = "Wide-angle photograph of {prompt}, natural light, fine detail from foreground to background, realistic colors, 24mm lens, f/8"
+negative = "illustration, painting, 3d render, oversaturated, text, watermark"
+width = 1344
+height = 768
+
+[[preset]]
+id = "concept-art"
+name = "Concept art"
+description = "Painted game environment or character"
+template = "Digital concept art for a video game: {prompt}. Painterly brushwork, clear silhouettes, strong composition, atmospheric light"
+negative = "photo, blurry, text, watermark, signature"
+width = 1344
+height = 768
+
+[[preset]]
+id = "prop"
+name = "Prop for 3D"
+description = "One object on a plain background, ready for image to 3D"
+template = "Product photograph of a single {prompt}, the whole object visible and centered, three-quarter view from slightly above, plain light grey background, soft even studio light, no harsh shadows"
+negative = "several objects, cropped, busy background, hands, text, watermark"
+width = 1024
+height = 1024
+
+[[preset]]
+id = "character-sheet"
+name = "Character for 3D"
+description = "Full body in T-pose, ready for image to 3D"
+template = "Full body character reference of {prompt}, standing in a symmetrical T-pose, arms stretched out horizontally to both sides, legs slightly apart, facing the camera, whole body visible from head to feet, plain light grey background, even studio light"
+negative = "cropped, sitting, crossed arms, several people, busy background, text, watermark"
+width = 1024
+height = 1024
+
+[[preset]]
+id = "building-piece"
+name = "Building piece for 3D"
+description = "Wall, door, pillar or rock, ready for image to 3D"
+template = "Photograph of a single {prompt}, one freestanding modular building piece for a game level, the whole piece visible and centered with space around it, three-quarter view from slightly above, plain light grey background, soft even studio light, no harsh shadows"
+negative = "whole building, street, landscape, cropped, busy background, people, text, watermark"
+width = 1024
+height = 1024
+
+[[preset]]
+id = "sprite"
+name = "Sprite"
+description = "Pixel art game object on a plain background"
+template = "Pixel art game sprite of {prompt}, 16-bit style, crisp square pixels, limited palette, dark outline, centered, plain white background"
+negative = "photo, blurry, gradient background, text, watermark"
+width = 1024
+height = 1024

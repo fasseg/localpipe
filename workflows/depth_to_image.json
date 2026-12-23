@@ -1,0 +1,336 @@
+{
+  "description": "Follows the depth of a picture, with Z-Image-Turbo",
+  "models": [
+    "z-image-turbo-int8",
+    "z-image-control",
+    "depth-anything-3"
+  ],
+  "params": {
+    "prompt": [
+      "text",
+      "text"
+    ],
+    "seed": [
+      "sample",
+      "seed"
+    ],
+    "steps": [
+      "sample",
+      "steps"
+    ],
+    "unet": [
+      "unet",
+      "unet_name"
+    ],
+    "width": [
+      "fit",
+      "width"
+    ],
+    "height": [
+      "fit",
+      "height"
+    ],
+    "image": [
+      "load",
+      "image"
+    ],
+    "control": [
+      "control",
+      "strength"
+    ],
+    "control_end": [
+      "control",
+      "end_percent"
+    ]
+  },
+  "outputs": {
+    "image": "save",
+    "guide": "save_guide"
+  },
+  "lora_slot": {
+    "model": [
+      "unet",
+      0
+    ],
+    "clip": [
+      "clip",
+      0
+    ]
+  },
+  "graph": {
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "z_image_turbo_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+        "type": "lumina2",
+        "device": "default"
+      },
+      "_meta": {
+        "title": "Load text encoder"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "ae.safetensors"
+      },
+      "_meta": {
+        "title": "Load VAE"
+      }
+    },
+    "text": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "clip",
+          0
+        ],
+        "text": ""
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "negative": {
+      "class_type": "ConditioningZeroOut",
+      "inputs": {
+        "conditioning": [
+          "text",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Read prompt"
+      }
+    },
+    "shift": {
+      "class_type": "ModelSamplingAuraFlow",
+      "inputs": {
+        "model": [
+          "control",
+          0
+        ],
+        "shift": 3.0
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "load": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": ""
+      },
+      "_meta": {
+        "title": "Load picture"
+      }
+    },
+    "fit": {
+      "class_type": "ImageScale",
+      "inputs": {
+        "image": [
+          "load",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "width": 1024,
+        "height": 1024,
+        "crop": "center"
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    },
+    "depth_model": {
+      "class_type": "LoadDA3Model",
+      "inputs": {
+        "model_name": "depth_anything_3_mono_large.safetensors",
+        "weight_dtype": "default"
+      },
+      "_meta": {
+        "title": "Find depth"
+      }
+    },
+    "geometry": {
+      "class_type": "DA3Inference",
+      "inputs": {
+        "da3_model": [
+          "depth_model",
+          0
+        ],
+        "image": [
+          "fit",
+          0
+        ],
+        "resolution": 1008,
+        "resize_method": "upper_bound_resize",
+        "mode": "mono"
+      },
+      "_meta": {
+        "title": "Find depth"
+      }
+    },
+    "guide": {
+      "class_type": "DA3Render",
+      "inputs": {
+        "da3_geometry": [
+          "geometry",
+          0
+        ],
+        "output": "depth",
+        "output.normalization": "v2_style",
+        "output.apply_sky_clip": false
+      },
+      "_meta": {
+        "title": "Find depth"
+      }
+    },
+    "patch": {
+      "class_type": "ModelPatchLoader",
+      "inputs": {
+        "name": "Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors"
+      },
+      "_meta": {
+        "title": "Load control model"
+      }
+    },
+    "control": {
+      "class_type": "ZImageFunControlnet",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "model_patch": [
+          "patch",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ],
+        "strength": 0.8,
+        "image": [
+          "guide",
+          0
+        ],
+        "start_percent": 0.0,
+        "end_percent": 1.0
+      },
+      "_meta": {
+        "title": "Load control model"
+      }
+    },
+    "latent": {
+      "class_type": "EmptySD3LatentImage",
+      "inputs": {
+        "width": [
+          "size",
+          0
+        ],
+        "height": [
+          "size",
+          1
+        ],
+        "batch_size": 1
+      },
+      "_meta": {
+        "title": "Prepare canvas"
+      }
+    },
+    "sample": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "shift",
+          0
+        ],
+        "positive": [
+          "text",
+          0
+        ],
+        "negative": [
+          "negative",
+          0
+        ],
+        "latent_image": [
+          "latent",
+          0
+        ],
+        "seed": 0,
+        "steps": 8,
+        "cfg": 1.0,
+        "sampler_name": "res_multistep",
+        "scheduler": "simple",
+        "denoise": 1.0
+      },
+      "_meta": {
+        "title": "Generate image"
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "sample",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Decode image"
+      }
+    },
+    "save": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "decode",
+          0
+        ],
+        "filename_prefix": "image"
+      },
+      "_meta": {
+        "title": "Save image"
+      }
+    },
+    "save_guide": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "guide",
+          0
+        ],
+        "filename_prefix": "guide"
+      },
+      "_meta": {
+        "title": "Save guide"
+      }
+    },
+    "size": {
+      "class_type": "GetImageSize",
+      "inputs": {
+        "image": [
+          "fit",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Prepare picture"
+      }
+    }
+  }
+}
