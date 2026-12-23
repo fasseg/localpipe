@@ -4,6 +4,11 @@ Generates images and 3D game assets on the local AMD graphics card. Rust and ice
 app, ComfyUI as a hidden engine that the app starts and stops. When the app is started from this
 folder, everything stays in it.
 
+![The Create page: prompt, size and seed on the left, the picture and earlier results on the right](docs/screenshots/create.png)
+
+The screenshots on this page show the interface with simple stand-in pictures and models, not what the
+image and 3D models make.
+
     cargo run --release -p localpipe            # start the app
     cargo run --release -p localpipe -- --demo  # try the UI with a simulated engine
 
@@ -55,6 +60,8 @@ other sites with the same interface; many newer files there need a free API key 
 
 The 3D page leads from words or a picture to files for a game engine. Every step can be repeated.
 
+![The 3D page: size, triangles, levels of detail and collision of a finished model](docs/screenshots/3d.png)
+
 | Step | Time |
 |---|---|
 | Cut-out (background removed) | 2 s |
@@ -98,6 +105,8 @@ which matters more for a good skeleton than anything else. The step Skeleton fin
 itself. Drag the rings that are not in the middle of a joint, from the front and from the side; hold
 Ctrl to move one freely. Then try the eight poses below the character.
 
+![The step Skeleton: a character in one of the poses](docs/screenshots/character.png)
+
 | "How it bends" | For |
 |---|---|
 | Stiff | Armour and robots |
@@ -122,6 +131,8 @@ to it; make such a character again with its arms further away. The Godot export 
 
 The Materials page makes textures that repeat without a visible edge, and everything that a game
 needs to light them.
+
+![The Materials page: real width, relief, gloss and metal of a brick material, shown on a ball](docs/screenshots/materials.png)
 
 | Step | Time |
 |---|---|
@@ -185,3 +196,37 @@ These need the GPU and a project folder with a temporary `library` (links to the
     LOCALPIPE_LIVE_ROOT=<folder> LOCALPIPE_SCREENS=<folder> LOCALPIPE_PHOTO=<picture> \
         cargo test -p localpipe -- --ignored live
     cargo run -p lp-engine --example gpu_check -- <folder> [run|kill|crash|download ID|model IMAGE|prepare GLB FOLDER|material FOLDER [2k]|character NAME PROMPT]
+
+## Licence
+
+Copyright (C) 2026 fasseg
+
+localpipe is free software: you can use, change and share it under the terms of the
+[GNU General Public License](LICENSE), version 3 or any later version. It comes without any warranty.
+
+This licence does not cover what you make with the app. You can use your pictures, models and
+materials in any game, also in one that is sold or closed, if the licence of the model that made them
+allows it.
+
+The setup downloads the engine (ComfyUI, GPL-3.0) and Blender's Python module (GPL-3.0). The models
+are not part of this project either and have licences of their own. This is what `catalog.toml` says
+about them; read the licence on the model's page before you sell something.
+
+| Model | Licence | Commercial use |
+|---|---|---|
+| Z-Image-Turbo | Apache-2.0 | Yes |
+| BiRefNet | MIT | Yes |
+| TRELLIS.2 | MIT (DINOv3 encoder: DINOv3 License) | Yes |
+| Pixal3D | MIT (DINOv3 encoder: DINOv3 License) | Yes |
+| TRELLIS.2 (bf16) | MIT | Yes |
+| Qwen-Image-2.1 Turbo | Qwen Research License | **No** |
+| FLUX.3 Klein | FLUX Kommunity License | **Limited** |
+| Z-Image Fun ControlNet Union 2.1 | Apache-2.0 | Yes |
+| SDPose | MIT | Yes |
+| Depth Anything 3 | Apache-2.0 | Yes |
+| Real-ESRGAN x4plus | BSD-3-Clause | Yes |
+| Stable Diffusion XL | CreativeML Open RAIL++-M | Yes |
+| Comfy Tatami | Apache-2.0 | Yes |
+
+LoRAs and checkpoints from Civitai and other sites have their own terms, too. The LoRAs page shows
+whether pictures made with them may be sold, if that is known.

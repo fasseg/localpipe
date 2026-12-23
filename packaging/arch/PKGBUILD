@@ -5,8 +5,8 @@ pkgver=0.1.0
 pkgrel=3
 pkgdesc="Makes images, 3D models and game materials on the local AMD graphics card"
 arch=('x86_64')
-# Personal use only. The models that the app downloads have licences of their own.
-license=('LicenseRef-personal-use')
+# The models that the app downloads have licences of their own.
+license=('GPL-3.0-or-later')
 depends=(
   'bash'
   'glibc'
