@@ -3,15 +3,17 @@
 use iced::widget::{Space, button, column, container, row};
 use iced::{Alignment, Color, Element, Fill, Length, border};
 use lp_core::api::Command;
+use lp_core::training::is_run;
 use lp_core::{Job, JobError, JobStatus};
 use lucide_icons::Icon;
 
 use super::{line, working};
 use crate::format;
 use crate::state::actions::{Action, On};
-use crate::state::made::is_result;
+use crate::state::made::{is_kept, is_result};
 use crate::state::materials::item::Item;
 use crate::state::studio::asset::Asset;
+use crate::state::training::Message as Edit;
 use crate::state::{LISTED_JOBS, Message, Page, State, summary};
 use crate::theme::{self, color, radius, size, space};
 use crate::widgets::focus::Focus;
@@ -57,6 +59,7 @@ fn header(state: &State) -> Element<'_, Message> {
         Page::Create => state.shown_job().map(|job| job.id),
         Page::Studio => state.studio_progress().map(|job| job.id),
         Page::Materials => state.material_progress().map(|job| job.id),
+        Page::Addons => state.training_progress_on_page().map(|job| job.id),
         _ => None,
     };
     let hidden = |job: &&Job| !state.queue_open && Some(job.id) != on_page;
@@ -114,16 +117,26 @@ fn list(state: &State) -> Element<'_, Message> {
 
 fn entry<'a>(state: &'a State, job: &'a Job) -> Element<'a, Message> {
     let still = |symbol, color| Element::from(icon(symbol, size::ICON).color(color));
+    let behind_training = job.status == JobStatus::Queued && state.running_training().is_some();
     let (symbol, status) = match job.status {
+        JobStatus::Queued if behind_training => {
+            (still(Icon::Clock, color::TEXT_MUTED), "Waits for the training")
+        }
         JobStatus::Queued => (still(Icon::Clock, color::TEXT_MUTED), "Waiting"),
         JobStatus::Running => (spinner(size::ICON, color::ACCENT), "Running"),
         JobStatus::Succeeded => (still(Icon::Check, color::TEXT_SOFT), "Finished"),
         JobStatus::Failed => (still(Icon::CircleAlert, color::DANGER), "Failed"),
+        JobStatus::Cancelled | JobStatus::Interrupted if is_run(job) => {
+            (still(Icon::Pause, color::TEXT_SOFT), "Paused")
+        }
         JobStatus::Cancelled => (still(Icon::Ban, color::TEXT_MUTED), "Cancelled"),
         JobStatus::Interrupted => (still(Icon::Ban, color::TEXT_MUTED), "Interrupted"),
     };
 
     let mut facts = summary(job);
+    if is_run(job) && job.status == JobStatus::Running {
+        facts.push_str(&format!(" · {}", state.run_time_left(job)));
+    }
     if job.spec.low_memory {
         facts.push_str(" · less memory");
     }
@@ -138,7 +151,10 @@ fn entry<'a>(state: &'a State, job: &'a Job) -> Element<'a, Message> {
     .width(Fill);
 
     let status: Element<_> = match state.progress_of(job) {
-        None => soft(status).into(),
+        None => {
+            let way_out = behind_training.then(|| caption("Pause it to go first"));
+            column![soft(status), way_out].spacing(2).into()
+        }
         Some(now) => {
             let steps = now.step.map(|(step, of)| caption(format!("{step} of {of}")));
             let stage = row![soft(&now.stage), gap(), steps].align_y(Alignment::Center);
@@ -172,6 +188,9 @@ fn entry<'a>(state: &'a State, job: &'a Job) -> Element<'a, Message> {
 
 fn buttons<'a>(job: &Job) -> Element<'a, Message> {
     let button = |symbol, help, message| icon_button(Kind::Ghost, symbol, help, Some(message));
+    if is_run(job) {
+        return run_buttons(job);
+    }
     if !job.status.is_finished() {
         return button(Icon::X, "Cancel", Message::Send(Command::Cancel(job.id)));
     }
@@ -180,10 +199,26 @@ fn buttons<'a>(job: &Job) -> Element<'a, Message> {
     let again = Message::Send(Command::Retry { job: job.id, low_memory: false });
     let remove = Message::Send(Command::Remove(job.id));
     row![
-        succeeded.then(|| button(Icon::FolderOpen, "Open folder", open)),
+        is_kept(job).then(|| button(Icon::FolderOpen, "Open folder", open)),
         // Repeating a finished job would give the same image and drop its entry.
         (!succeeded).then(|| button(Icon::RotateCcw, "Try again", again)),
         button(Icon::ListX, "Remove from the list. The result stays in the library.", remove),
+    ]
+    .into()
+}
+
+/// A training that is stopped can always go on.
+fn run_buttons<'a>(job: &Job) -> Element<'a, Message> {
+    let button = |symbol, help, message| icon_button(Kind::Ghost, symbol, help, Some(message));
+    if !job.status.is_finished() {
+        let help = "Pause. It goes on later from where it was.";
+        return button(Icon::Pause, help, Message::Training(Edit::Pause(job.id)));
+    }
+    let go_on = Message::Training(Edit::GoOn(job.id));
+    let remove = Message::Send(Command::Remove(job.id));
+    row![
+        (job.status != JobStatus::Succeeded).then(|| button(Icon::Play, "Go on", go_on)),
+        button(Icon::ListX, "Remove from the list. It stays on the LoRAs page.", remove),
     ]
     .into()
 }
@@ -218,7 +253,10 @@ fn thumbnail<'a>(state: &'a State, job: &'a Job) -> Element<'a, Message> {
     let show = match Asset::of(job) {
         Some(_) => Some(Message::OpenIn3d(job.id)),
         None if Item::of(job).is_some() => Some(Message::OpenInMaterials(job.id)),
-        None => is_result(job).then_some(Message::ShowResult(job.id)),
+        None => match job.spec.training {
+            Some(training) => Some(Message::Training(Edit::Open(training))),
+            None => is_result(job).then_some(Message::ShowResult(job.id)),
+        },
     };
     let button = button(container(content).center(Fill))
         .width(THUMBNAIL)

@@ -92,7 +92,7 @@ impl Backend {
     }
 
     /// Saves an add-on that is new or was replaced. The user's own choices stay.
-    fn keep_addon(&mut self, addon: Addon) {
+    pub(super) fn keep_addon(&mut self, addon: Addon) {
         let addon = match self.addons.get(&addons::key(&addon)) {
             Some(Addon { favourite, strength, .. }) => {
                 Addon { favourite: *favourite, strength: *strength, ..addon }
@@ -119,6 +119,7 @@ impl Backend {
             tracing::warn!("a preview could not be deleted: {e}");
         }
         self.send(Event::AddonRemoved { kind: key.0, file: key.1.clone() });
+        self.forget_kept(key);
     }
 
     /// Hashes one new file after the other, those the user waits for first.
@@ -178,7 +179,7 @@ impl Backend {
         let (paths, catalog) = (self.paths.clone(), self.catalog.clone());
         let (stopped, inbox) = (self.stop_tasks.subscribe(), self.inbox.clone());
         self.tasks.spawn_blocking(move || {
-            let result = addons::import(&paths, &catalog, kind, &source, &stopped);
+            let result = addons::import(&paths, &catalog, kind, &source, None, &stopped);
             let _ = inbox.send(Message::Imported(result));
         });
     }

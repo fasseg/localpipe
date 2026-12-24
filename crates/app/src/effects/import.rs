@@ -10,11 +10,14 @@ use lp_core::ProjectPaths;
 use sha2::{Digest, Sha256};
 
 use crate::state::create::{Measured, Source};
+use crate::state::training::Found;
 
 /// More detail than any model uses.
 const MAX_SIDE: u32 = 4096;
 /// Protects against small files that unpack to something huge.
 const MAX_MEMORY: u64 = 1 << 30;
+/// No description is longer. A larger text file belongs to something else.
+const MAX_TEXT: u64 = 16 << 10;
 
 pub fn limits() -> Limits {
     let mut limits = Limits::default();
@@ -40,6 +43,37 @@ pub fn object(file: &Path, paths: &ProjectPaths) -> Result<(String, Source), Str
     };
     let name = file.file_stem().unwrap_or_default().to_string_lossy().replace(['_', '-'], " ");
     Ok((crate::format::plain(name.trim(), 60), save(&image, paths)?))
+}
+
+/// Copies pictures to learn from, all at the same time. A text file with the same name next to a
+/// picture says what it shows.
+pub fn for_training(files: &[PathBuf], paths: &ProjectPaths) -> Vec<Result<Found, String>> {
+    std::thread::scope(|scope| {
+        let threads: Vec<_> =
+            files.iter().map(|file| scope.spawn(move || one_for_training(file, paths))).collect();
+        let failed = |_| Err("A picture could not be read.".to_owned());
+        threads.into_iter().map(|thread| thread.join().unwrap_or_else(failed)).collect()
+    })
+}
+
+fn one_for_training(file: &Path, paths: &ProjectPaths) -> Result<Found, String> {
+    if file.is_dir() {
+        let name =
+            crate::format::plain(&file.file_name().unwrap_or_default().to_string_lossy(), 60);
+        return Err(format!("{name} is a folder. Choose the pictures that are in it."));
+    }
+    let image = without_transparency(reduce(open(file)?));
+    let size = image.dimensions();
+    let source = save(&image.into(), paths)?;
+    Ok(Found { file: source.path, size, text: text_beside(file) })
+}
+
+fn text_beside(picture: &Path) -> Option<String> {
+    let file = picture.with_extension("txt");
+    let is_short = std::fs::metadata(&file).is_ok_and(|about| about.len() <= MAX_TEXT);
+    let text = is_short.then(|| std::fs::read_to_string(file).ok()).flatten()?;
+    let text = text.trim_start_matches('\u{feff}').trim();
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 fn save(image: &DynamicImage, paths: &ProjectPaths) -> Result<Source, String> {

@@ -12,7 +12,7 @@ use std::time::Duration;
 use iced::widget::image::Handle;
 use iced::widget::operation;
 use iced::widget::operation::AbsoluteOffset;
-use iced::{Task, clipboard};
+use iced::{Task, clipboard, window};
 use iced_runtime::image::allocate;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageReader, ImageResult};
@@ -23,7 +23,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::state::export;
 use crate::state::images::{Key, Picture, Quality};
 use crate::state::materials;
+use crate::state::remote_agents;
 use crate::state::studio::{self, skeleton::Loaded};
+use crate::state::training;
 use crate::state::{Effect, Message, Target};
 use crate::view;
 use crate::widgets::focus;
@@ -31,6 +33,8 @@ use crate::widgets::focus;
 /// Shorter side. Enough for sharp thumbnails on a display with 200 % scaling.
 const THUMBNAIL_SIDE: u32 = 320;
 const EXIT_LIMIT: Duration = Duration::from_secs(20);
+/// Changes are saved once the user has stopped typing for this long.
+const SAVE_DELAY: Duration = Duration::from_millis(800);
 
 pub fn run(
     effect: Effect,
@@ -113,6 +117,27 @@ pub fn run(
             })
         }
         Effect::DeleteCover(file) => background(move || model::delete_cover(&file), ()).discard(),
+        Effect::PickTrainingPictures => {
+            let dialog = picture_dialog().set_title("Choose pictures to learn from");
+            Task::future(dialog.pick_files()).and_then(|files| {
+                let files = files.iter().map(|file| file.path().into()).collect();
+                Task::done(Message::Training(training::Message::Import(files)))
+            })
+        }
+        Effect::ImportForTraining(visit, files) => {
+            let paths = paths.clone();
+            let failed = vec![Err("The pictures could not be read.".into())];
+            background(move || import::for_training(&files, &paths), failed)
+                .map(move |results| Message::Training(training::Message::Imported(visit, results)))
+        }
+        Effect::SaveTrainingLater(change) => {
+            Task::perform(tokio::time::sleep(SAVE_DELAY), move |()| {
+                Message::Training(training::Message::Save(change))
+            })
+        }
+        Effect::RequestAttention => window::latest().and_then(|id| {
+            window::request_user_attention(id, Some(window::UserAttention::Informational))
+        }),
         Effect::PickFolder(start) => {
             let mut dialog =
                 rfd::AsyncFileDialog::new().set_title("Choose a folder for your exports");
@@ -121,6 +146,17 @@ pub fn run(
             }
             Task::future(dialog.pick_folder()).and_then(|folder| {
                 Task::done(Message::Export(export::Message::FolderPicked(folder.path().into())))
+            })
+        }
+        Effect::PickAgentsFolder(start) => {
+            let mut dialog =
+                rfd::AsyncFileDialog::new().set_title("Choose the folder of your project");
+            if let Some(start) = start {
+                dialog = dialog.set_directory(start);
+            }
+            Task::future(dialog.pick_folder()).and_then(|folder| {
+                let folder = remote_agents::Message::Folder(Some(folder.path().into()));
+                Task::done(Message::RemoteAgents(folder))
             })
         }
         Effect::Measure(path) => {

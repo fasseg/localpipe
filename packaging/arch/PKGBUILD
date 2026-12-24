@@ -2,7 +2,7 @@
 # with an empty build folder, so that files deleted from the project do not get into the package.
 pkgname=localpipe
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Makes images, 3D models and game materials on the local AMD graphics card"
 arch=('x86_64')
 # The models that the app downloads have licences of their own.
@@ -45,8 +45,8 @@ prepare() {
   mkdir -p "$srcdir/$pkgname"
   cd "$startdir/../.."
   cp -r --parents -t "$srcdir/$pkgname" \
-    Cargo.toml Cargo.lock README.md catalog.toml presets.toml crates workflows \
-    python/tools/*.py python/torch-overrides.txt scripts/{env,gpu-types,setup}.sh \
+    Cargo.toml Cargo.lock README.md catalog.toml presets.toml crates workflows movements \
+    python/tools/*.py python/nodes/localpipe_nodes/*.py python/torch-overrides.txt scripts/{env,gpu-types,setup}.sh \
     packaging/localpipe.{desktop,svg}
 
   cd "$srcdir/$pkgname"
@@ -80,8 +80,10 @@ package() {
   local share="$pkgdir/usr/share"
   install -Dm644 catalog.toml presets.toml -t "$share/localpipe"
   install -Dm644 workflows/*.json -t "$share/localpipe/workflows"
+  install -Dm644 movements/* -t "$share/localpipe/movements"
   install -Dm644 python/torch-overrides.txt -t "$share/localpipe/python"
   install -Dm644 python/tools/*.py -t "$share/localpipe/python/tools"
+  install -Dm644 python/nodes/localpipe_nodes/*.py -t "$share/localpipe/python/nodes/localpipe_nodes"
   install -Dm644 scripts/env.sh -t "$share/localpipe/scripts"
   install -Dm755 scripts/{gpu-types,setup}.sh -t "$share/localpipe/scripts"
   install -Dm644 packaging/localpipe.desktop -t "$share/applications"

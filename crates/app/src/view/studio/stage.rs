@@ -206,8 +206,8 @@ fn solid(state: &State) -> Element<'_, Message> {
             "Large ones take a moment.",
         )),
     };
-    let poses = skeleton::poses(state).map(|poses| column![line(), poses]);
-    column![toolbar::view(state, shown.map(|(model, _)| model)), line(), content, poses].into()
+    let acts = skeleton::acts(state).map(|acts| column![line(), acts]);
+    column![toolbar::view(state, shown.map(|(model, _)| model)), line(), content, acts].into()
 }
 
 fn problem(job: &Job) -> Element<'_, Message> {

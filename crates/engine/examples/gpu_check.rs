@@ -12,6 +12,9 @@
 //!   into the folder. Uses the tools only, not the graphics card.
 //! - `material FOLDER [2k]` makes a texture and its maps, at twice the size with `2k`, finishes the
 //!   material, builds all pieces from it and exports both for every game engine into the folder.
+//! - `training FOLDER TRIGGER [STEPS]` makes a LoRA for a character from the PNG pictures in the folder:
+//!   descriptions, a run with a pause, test pictures, and a picture with the LoRA that was kept.
+//!   Without the steps it only makes the descriptions and a picture.
 //! - `character NAME PROMPT` makes a character from words and gets it ready for games.
 
 use std::path::{Path, PathBuf};
@@ -21,9 +24,11 @@ use std::time::{Duration, Instant};
 
 use lp_core::api::{Command, EngineState, Event, Export, ModelState, UiLink, link};
 use lp_core::material::{self, Piece};
+use lp_core::movement::USUAL;
+use lp_core::training::TrainingPicture;
 use lp_core::{
-    ExportProfile, Job, JobId, JobSpec, JobStatus, ParamValue, Preset, ProjectPaths, Settings,
-    Store, asset,
+    ExportProfile, Job, JobId, JobSpec, JobStatus, LoraUse, ParamValue, Preset, ProjectPaths,
+    Settings, Store, Training, asset,
 };
 
 #[tokio::main]
@@ -57,6 +62,13 @@ async fn main() {
         let folder = args.next().expect("the export folder is the third argument");
         let large = args.next().is_some_and(|size| size == "2k");
         check.material(folder.as_ref(), large).await;
+        return check.shut_down(backend).await;
+    }
+    if mode == "training" {
+        let folder = args.next().expect("the folder with pictures is the third argument");
+        let trigger = args.next().expect("the trigger word is the fourth argument");
+        let steps = args.next().map(|steps| steps.parse().expect("the steps are a number"));
+        check.training(&paths, folder.as_ref(), trigger, steps).await;
         return check.shut_down(backend).await;
     }
     if mode == "character" {
@@ -94,6 +106,7 @@ async fn main() {
             written_prompt: None,
             preset: None,
             agent: None,
+            training: None,
         }));
         check.until(|e| finished(e).is_some()).await;
         println!("peak VRAM of the 3D job: {:.2} GB", check.peak.gigabytes());
@@ -160,6 +173,7 @@ fn landscape(seed: i64) -> JobSpec {
         written_prompt: None,
         preset: None,
         agent: None,
+        training: None,
     }
 }
 
@@ -270,6 +284,98 @@ impl Check {
         }
     }
 
+    async fn training(
+        &mut self,
+        paths: &ProjectPaths,
+        folder: &Path,
+        trigger: String,
+        steps: Option<u32>,
+    ) {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(folder)
+            .expect("the pictures can be read")
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "png"))
+            .collect();
+        files.sort();
+        std::fs::create_dir_all(paths.inputs()).expect("the library is writable");
+        let mut training = Training { trigger, ..Training::new("Check".into()) };
+        training.settings.steps = steps.unwrap_or(training.settings.steps);
+        for (index, file) in files.iter().enumerate() {
+            let copy = paths.inputs().join(format!("{index}.png"));
+            std::fs::copy(file, copy).expect("the picture can be copied");
+            training.pictures.push(TrainingPicture {
+                file: format!("inputs/{index}.png"),
+                text: String::new(),
+                size: (1024, 1024),
+            });
+        }
+        self.send(Command::SaveTraining(training));
+        let training = self.changed().await;
+        self.make(training.describe(false).expect("there are pictures")).await;
+        let training = self.changed().await;
+        for picture in &training.pictures {
+            println!("{}: {}", picture.file, training.full_text(picture));
+        }
+        let Some(steps) = steps else {
+            self.make(landscape(1)).await;
+            return;
+        };
+
+        self.peak.reset();
+        self.send(Command::Enqueue(training.train().expect("it is ready")));
+        let mut run = 0;
+        let half = |e: &Event| match e {
+            Event::Progress(p) if p.step.is_some_and(|(step, of)| of == steps && step > of / 2) => {
+                run = p.job;
+                true
+            }
+            _ => false,
+        };
+        self.until(half).await;
+        let pause = Instant::now();
+        self.send(Command::Cancel(run));
+        let paused = self.changed().await;
+        println!("paused after {:.1?} with {:?}", pause.elapsed(), paused.stages);
+        self.make(landscape(1)).await;
+        self.send(Command::Retry { job: run, low_memory: false });
+        let training = self.changed().await;
+        println!("finished with {:?}, peak VRAM {:.2} GB", training.stages, self.peak.gigabytes());
+        let mut tests: Vec<Job> = vec![];
+        let count = training.tests(run).len();
+        self.until(|e| {
+            tests.extend(finished(e).filter(|job| job.id != run).cloned());
+            tests.len() == count
+        })
+        .await;
+        for job in &tests {
+            let lora = job.spec.loras.first().map_or("without", |lora| &lora.file);
+            println!("{lora}: {:?} {:?}", job.spec.params["prompt"], job.outputs);
+        }
+
+        let stage = *training.stages.last().expect("there is a stage");
+        let preview = Some(tests[0].outputs[0].clone());
+        self.send(Command::KeepStage { training: training.id, stage, preview });
+        let kept = self.changed().await.kept;
+        let mut spec = landscape(7);
+        let prompt = format!("{} riding a bicycle through a city", training.trigger);
+        spec.params.insert("prompt".into(), text(prompt));
+        spec.loras = vec![LoraUse { file: kept[0].file.clone(), strength: 1.0 }];
+        self.make(spec).await;
+    }
+
+    async fn changed(&mut self) -> Training {
+        let mut changed = None;
+        self.until(|e| {
+            if let Event::Training(training) = e {
+                changed = Some(training.clone());
+            }
+            changed.is_some()
+        })
+        .await;
+        changed.expect("it was just set")
+    }
+
     async fn material(&mut self, folder: &Path, large: bool) {
         // The backend runs elsewhere, so it needs an absolute path.
         std::fs::create_dir_all(folder).expect("the export folder can be made");
@@ -343,7 +449,8 @@ impl Check {
     async fn export(&mut self, job: JobId, folder: &Path) {
         for profile in ExportProfile::ALL {
             let folder = folder.to_owned();
-            self.send(Command::Export { job, profile, folder, replace: true });
+            let movements = USUAL.map(Into::into).into();
+            self.send(Command::Export { job, profile, folder, movements, replace: true });
             let mut succeeded = false;
             self.until(|e| match e {
                 Event::Exported { result, .. } => {

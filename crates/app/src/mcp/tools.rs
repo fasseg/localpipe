@@ -32,7 +32,8 @@ from any side.
 - Descriptions are for image models: English, one or two sentences, what is there and what it is \
 made of. For 3D: exactly one object, no scene, no background.
 - Characters: nothing in the hands and no wide robe, because it sticks to the arms and legs when \
-they move. Make weapons, tools and bags as props of their own.
+they move. Make weapons, tools and bags as props of their own. They are exported with `movements` \
+such as `walk`, which play in the game engine; `overview` lists all of them.
 - Writing on an object: put the words in quotes and use `model`: `pixal3d`. Only for more than a \
 few words use `picture_model`: `qwen_image`, too. The sides that the picture does not show are \
 guessed, so writing there is not readable.
@@ -46,6 +47,12 @@ faster.
 the project.
 - If a model is missing, only the user can download it. Say which one, and use another if the \
 answer offers it.";
+
+/// Follows the instructions for agents on other computers.
+pub const FROM_ELSEWHERE: &str = "
+- You work on another computer than localpipe. All paths are on the computer of localpipe, and \
+files are written there. You can only use them if both computers share that folder. If you do not \
+find an exported file, tell the user where it is and let them copy it.";
 
 struct Entry {
     name: &'static str,

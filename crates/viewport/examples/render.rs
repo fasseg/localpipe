@@ -5,8 +5,9 @@
 //! Options, all as `name=value`: `side` (corner, front, back, left, right, top, bottom), `turn`
 //! (`x,y`, as if dragged by that many pixels), `zoom` (steps of the wheel), `shading` (lit, clay,
 //! colour, normals, roughness, metallic, uv), `wireframe`, `collision` and `grid` (`yes` or `no`),
-//! `level`, `light` (degrees), `pose` (rest, arms_down, arms_up, guard, squat, kick, twist, walk;
-//! for a model with a skeleton), `time` (seconds into the pose), `size` (`800x600`), `over` (a
+//! `level`, `light` (degrees), `pose` (rest, arms_down, arms_up, guard, squat, kick, twist) or
+//! `movement` (an id of `movements/movements.toml`) for a model with a skeleton, `time` (seconds
+//! into the movement), `size` (`800x600`), `over` (a
 //! colour such as `131313` to put behind the picture; without it the background stays
 //! transparent) and `measure` (`yes` also prints how long a second copy of the model takes to
 //! reach the graphics card, and a picture on average).
@@ -21,6 +22,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use iced::Vector;
+use lp_core::Movement;
 use lp_core::material::{Look, Metal};
 use lp_core::rig::Pose;
 use lp_viewport::{
@@ -114,8 +116,9 @@ fn render(model: &Path, output: &Path, options: &[String]) -> Result<(), String>
             "pose" => {
                 let named =
                     |pose: &Pose| format!("{pose:?}").to_lowercase() == value.replace('_', "");
-                view.pose = Pose::ALL.into_iter().find(named).ok_or_else(wrong)?;
+                view.act = Pose::ALL.into_iter().find(named).ok_or_else(wrong)?.into();
             }
+            "movement" => view.act = Movement::find(value).ok_or_else(wrong)?.into(),
             "time" => view.time = number()?,
             "body" => {
                 let named = |body: &&Body| format!("{body:?}").to_lowercase() == value;

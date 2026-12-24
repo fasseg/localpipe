@@ -1,0 +1,41 @@
+{
+  "description": "Write a description for every picture of a training",
+  "models": [
+    "qwen3-vl-8b-int8"
+  ],
+  "params": {
+    "pictures": ["describe", "pictures"],
+    "library": ["describe", "library"],
+    "folder": ["describe", "folder"],
+    "subject": ["describe", "subject"]
+  },
+  "outputs": {
+    "texts": "describe"
+  },
+  "graph": {
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+        "type": "stable_diffusion",
+        "device": "default"
+      },
+      "_meta": {
+        "title": "Load picture reader"
+      }
+    },
+    "describe": {
+      "class_type": "LocalpipeDescribePictures",
+      "inputs": {
+        "clip": ["clip", 0],
+        "pictures": "",
+        "library": "",
+        "folder": "",
+        "subject": "character"
+      },
+      "_meta": {
+        "title": "Describe pictures"
+      }
+    }
+  }
+}

@@ -5,7 +5,7 @@ use iced::{Alignment, Element, Fill};
 use lp_core::AddonKind;
 use lucide_icons::Icon;
 
-use super::{line, menu};
+use super::{line, menu, training};
 use crate::state::addons::{Message as Change, Tab};
 use crate::state::{Menu, Message, State};
 use crate::theme::{color, size, space};
@@ -19,6 +19,9 @@ mod online;
 const PANEL_WIDTH: f32 = 332.0;
 
 pub fn view(state: &State) -> Element<'_, Message> {
+    if let Some(open) = state.visible_training() {
+        return training::view(state, open);
+    }
     let tab = |symbol, name, tab| {
         let message = Message::Addons(Change::Tab(tab));
         (Some(symbol), name, state.addons.tab == tab, message)
@@ -27,6 +30,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         [
             tab(Icon::HardDrive, "Installed", Tab::Installed),
             tab(Icon::Globe, "Find online", Tab::Online),
+            tab(Icon::GraduationCap, "Make your own", Tab::Own),
         ],
         false,
     );
@@ -58,10 +62,12 @@ pub fn view(state: &State) -> Element<'_, Message> {
             .spacing(space::S)
             .align_y(Alignment::Center)
     });
-    let header = row![tabs, gap(), copying, import].spacing(space::M).align_y(Alignment::Center);
+    let button = if state.addons.tab == Tab::Own { training::new_button() } else { import };
+    let header = row![tabs, gap(), copying, button].spacing(space::M).align_y(Alignment::Center);
     let content = match state.addons.tab {
         Tab::Installed => installed::view(state),
         Tab::Online => online::view(state),
+        Tab::Own => training::list(state),
     };
     column![container(header).center_y(60).padding([0.0, space::L]), line(), content]
         .width(Fill)

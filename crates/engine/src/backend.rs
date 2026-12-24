@@ -3,6 +3,7 @@
 mod addon_commands;
 mod online_commands;
 mod tool_commands;
+pub mod training_commands;
 
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -18,7 +19,7 @@ use lp_core::api::{
 use lp_core::online::CATALOG_HOST;
 use lp_core::{
     Addon, Catalog, Dismissed, ExportProfile, HostSetting, Job, JobError, JobId, JobSpec,
-    ProjectPaths, Settings, Store, Submitted, asset,
+    ProjectPaths, Settings, Store, Submitted, Training, TrainingId, asset,
 };
 use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
@@ -41,6 +42,7 @@ use crate::web::Web;
 use crate::workflow::Template;
 use addon_commands::{AddonWork, Identified};
 use online_commands::OnlineWork;
+use training_commands::KeptStage;
 
 enum Message {
     Engine(EngineEvent),
@@ -52,11 +54,13 @@ enum Message {
     Hashed(Key, io::Result<Option<String>>),
     Imported(Result<Option<Addon>, String>),
     Identified(Box<Identified>),
+    Kept(Box<KeptStage>),
     HostChecked(Host, Result<(), String>),
     Exported {
         job: JobId,
         profile: ExportProfile,
         folder: PathBuf,
+        movements: Vec<String>,
         result: Export,
         /// Set if an agent asked for it.
         reply: Option<Reply>,
@@ -132,6 +136,7 @@ struct Backend {
 
     addons: BTreeMap<Key, Addon>,
     addon_work: AddonWork,
+    trainings: BTreeMap<TrainingId, Training>,
     online_work: OnlineWork,
     /// Short work that nobody waits for. Ends with the app.
     tasks: JoinSet<()>,
@@ -168,6 +173,7 @@ pub async fn fail(mut link: BackendLink, message: String) {
         vram: None,
         addons: vec![],
         hosts: vec![],
+        trainings: vec![],
         tools: false,
     };
     let _ = link.events.send(Event::Snapshot(Box::new(snapshot)));
@@ -224,6 +230,7 @@ pub async fn run(paths: ProjectPaths, link: BackendLink, options: Options, launc
         unload_at: None,
         addons: addons.into_iter().map(|addon| (addons::key(&addon), addon)).collect(),
         addon_work: AddonWork::default(),
+        trainings: BTreeMap::new(),
         online_work: OnlineWork::default(),
         tasks: JoinSet::new(),
         stop_tasks: watch::Sender::new(false),
@@ -297,6 +304,9 @@ impl Backend {
         let gpu = Gpu::find();
         let vram = gpu.as_ref().and_then(Gpu::usage);
         let jobs = self.store.jobs();
+        self.load_trainings(jobs.as_deref().unwrap_or_default());
+        // Some may have been deleted just now.
+        let jobs = if jobs.is_ok() { self.store.jobs() } else { jobs };
         self.send(Event::Snapshot(Box::new(Snapshot {
             engine: self.engine_state.clone(),
             setup: self.setup_state.clone(),
@@ -306,6 +316,7 @@ impl Backend {
             vram,
             addons: self.addons.values().cloned().collect(),
             hosts: self.host_infos(),
+            trainings: self.trainings.values().rev().cloned().collect(),
             tools: Tools::are_installed(&self.paths),
         })));
         for text in notices {
@@ -433,12 +444,12 @@ impl Backend {
                     self.delete_result(id);
                 }
             }
-            Command::Export { job, profile, folder, replace } => {
-                self.export(job, profile, folder, replace, None);
+            Command::Export { job, profile, folder, movements, replace } => {
+                self.export(job, profile, folder, movements, replace, None);
             }
             Command::Submit { ticket, specs, reply } => self.submit(&ticket, &specs, &reply),
-            Command::ExportForAgent { job, profile, folder, replace, reply } => {
-                self.export(job, profile, folder, replace, Some(reply));
+            Command::ExportForAgent { job, profile, folder, movements, replace, reply } => {
+                self.export(job, profile, folder, movements, replace, Some(reply));
             }
             Command::DownloadModel(id) => {
                 let gated = self.catalog.get(&id).is_some_and(|model| model.gated);
@@ -452,6 +463,11 @@ impl Backend {
             Command::IdentifyAddon { kind, file } => self.identify_addon((kind, file)),
             Command::UpdateAddon(addon) => self.update_addon(addon),
             Command::DeleteAddon { kind, file } => self.delete_addon((kind, file)),
+            Command::SaveTraining(training) => self.save_training(training),
+            Command::DeleteTraining(id) => self.delete_training(id),
+            Command::KeepStage { training, stage, preview } => {
+                self.keep_stage(training, stage, preview);
+            }
             Command::SearchOnline { request, query, cursor } => {
                 self.search_online(request, query, cursor);
             }
@@ -478,12 +494,13 @@ impl Backend {
             Message::Hashed(key, result) => self.hashed(key, result),
             Message::Imported(result) => self.imported(result),
             Message::Identified(answer) => self.identified(*answer),
+            Message::Kept(answer) => self.stage_kept(*answer),
             Message::HostChecked(host, result) => self.host_checked(host, result),
             Message::Exported { result, reply: Some(reply), .. } => {
                 reply.send(Answer::Exported(result));
             }
-            Message::Exported { job, profile, folder, result, reply: None } => {
-                self.exported(job, profile, folder, result);
+            Message::Exported { job, profile, folder, movements, result, reply: None } => {
+                self.exported(job, profile, folder, movements, result);
             }
         }
     }
@@ -604,6 +621,7 @@ impl Backend {
             self.finished(job);
         }
         if used_engine {
+            self.training_job_ended(running.id);
             self.schedule_unload();
         }
     }
@@ -612,14 +630,14 @@ impl Backend {
     fn abandon_job(&mut self, error: Option<JobError>) {
         let Some(running) = self.running.take() else { return };
         running.task.abort();
-        if *running.cancelled.borrow() {
-            return;
+        if !*running.cancelled.borrow() {
+            let job = match error {
+                Some(error) => self.store.fail(running.id, &error),
+                None => self.store.cancel(running.id),
+            };
+            self.finished(job);
         }
-        let job = match error {
-            Some(error) => self.store.fail(running.id, &error),
-            None => self.store.cancel(running.id),
-        };
-        self.finished(job);
+        self.training_job_ended(running.id);
     }
 
     fn finished(&self, job: lp_core::Result<Job>) {

@@ -10,7 +10,6 @@ mod upload;
 use iced::Size;
 use iced::wgpu;
 use lp_core::material::{Look, Metal};
-use lp_core::rig::Pose;
 
 pub use target::Target;
 pub use upload::{Model, Uploader};
@@ -477,7 +476,7 @@ pub struct Scene {
 
 /// Whether the view shows a pose that the model can take.
 fn posing(skeleton: bool, view: &View) -> bool {
-    skeleton && view.pose != Pose::Rest && view.shading != Shading::Uv
+    skeleton && !view.act.is_rest() && view.shading != Shading::Uv
 }
 
 impl Shot {
@@ -486,7 +485,7 @@ impl Shot {
         let Subject { centre, radius } = subject;
         let skeleton = data.skeleton.as_ref().filter(|_| posing(true, &self.view));
         let posed =
-            skeleton.map(|skeleton| (skeleton, skeleton.pose(self.view.pose, self.view.time)));
+            skeleton.map(|skeleton| (skeleton, skeleton.act(self.view.act, self.view.time)));
         // The shadow map grows with a pose that reaches out of the ball around the model.
         let wider = posed.as_ref().map_or(1.0, |(skeleton, posed)| {
             let wider = posed.radius(skeleton, centre) / radius;

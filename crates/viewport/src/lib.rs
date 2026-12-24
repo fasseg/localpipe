@@ -12,6 +12,7 @@ mod load;
 mod material;
 mod math;
 mod model;
+mod movement;
 mod names;
 mod picture;
 mod skeleton;
@@ -28,7 +29,8 @@ use std::sync::Arc;
 use iced::{Element, Fill};
 use image::RgbaImage;
 use lp_core::material::Look;
-use lp_core::rig::{Joint, Joints, Pose};
+use lp_core::movement::Act;
+use lp_core::rig::{Joint, Joints};
 
 pub use camera::{Camera, Ray, Side};
 pub use guess::Guess;
@@ -79,7 +81,7 @@ impl Model {
         self.0.hulls.shapes
     }
 
-    /// Whether it has a skeleton, so that it can take a [`Pose`].
+    /// Whether it has a skeleton, so that it can take poses and move.
     pub fn has_skeleton(&self) -> bool {
         self.0.skeleton.is_some()
     }
@@ -132,8 +134,8 @@ pub struct View {
     /// and for materials that are finished already.
     pub look: Option<Look>,
     /// Only for models with a skeleton.
-    pub pose: Pose,
-    /// Seconds since the pose began, for those that move.
+    pub act: Act,
+    /// Seconds since a movement began.
     pub time: f32,
 }
 
@@ -148,7 +150,7 @@ impl Default for View {
             grid: true,
             light: 0.0,
             look: None,
-            pose: Pose::Rest,
+            act: Act::default(),
             time: 0.0,
         }
     }
@@ -180,7 +182,7 @@ pub fn viewport<'a, Message: 'a>(
 ///
 /// A click on a joint chooses it and one next to all joints chooses none. With Shift, the left
 /// button moves the camera even on a joint. The joints belong to the model as it was made: show
-/// them with [`Pose::Rest`]. [`Shading::Uv`] shows none.
+/// them on a character in rest. [`Shading::Uv`] shows none.
 pub fn viewport_with_joints<'a, Message: 'a>(
     model: &Model,
     camera: Camera,

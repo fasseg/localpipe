@@ -1,7 +1,9 @@
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::movement::USUAL;
 use crate::online::BUILT_IN_HOSTS;
 use crate::{ExportProfile, HostSetting};
 
@@ -23,8 +25,29 @@ pub struct Settings {
     pub export_profile: ExportProfile,
     /// Where exported models go. Asked for on the first export.
     pub export_folder: Option<PathBuf>,
+    /// Ids of the movements that exported characters get.
+    pub export_movements: Vec<String>,
     /// The MCP server may make things for the user's agents.
     pub agents: bool,
+    pub remote_agents: RemoteAgents,
+}
+
+/// Agents on other computers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RemoteAgents {
+    /// They can connect while the app is open. Only counts together with [`Settings::agents`].
+    pub enabled: bool,
+    pub address: SocketAddr,
+    /// The only folder that they can read from and export into.
+    pub folder: Option<PathBuf>,
+}
+
+impl Default for RemoteAgents {
+    fn default() -> Self {
+        // All networks, and a port that no widespread program uses.
+        Self { enabled: false, address: (Ipv4Addr::UNSPECIFIED, 7420).into(), folder: None }
+    }
 }
 
 impl Default for Settings {
@@ -40,7 +63,9 @@ impl Default for Settings {
             show_adult: false,
             export_profile: ExportProfile::default(),
             export_folder: None,
+            export_movements: USUAL.map(Into::into).into(),
             agents: true,
+            remote_agents: RemoteAgents::default(),
         }
     }
 }

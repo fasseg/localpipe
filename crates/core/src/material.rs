@@ -251,6 +251,7 @@ mod tests {
                 written_prompt: None,
                 preset: None,
                 agent: None,
+                training: None,
             },
             status: crate::JobStatus::Succeeded,
             created_at: 0,

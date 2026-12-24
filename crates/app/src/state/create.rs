@@ -94,6 +94,8 @@ pub enum Message {
     Model(Base),
     Preset(Option<String>),
     ToggleFullText,
+    /// Switches off everything that [`Create::extras`] lists.
+    OnlyPrompt,
     Use(Use),
     Strength(f64),
     Control(f64),
@@ -314,6 +316,17 @@ impl Create {
                 self.preset = id;
             }
             Message::ToggleFullText => self.full_text = !self.full_text,
+            Message::OnlyPrompt => {
+                (self.preset, self.full_text) = (None, false);
+                self.sources.clear();
+                (self.mask, self.mask_file, self.saving_mask) = (None, None, false);
+                self.purpose_changed = false;
+                self.shown = self.shown_without_mask();
+                self.loras.iter_mut().for_each(|row| row.on = false);
+                self.sdxl.negative.clear();
+                self.seed_locked = false;
+                self.advance_seed();
+            }
             Message::Use(purpose) => {
                 self.purpose = purpose;
                 self.purpose_changed = false;
@@ -491,6 +504,37 @@ impl Create {
         }
     }
 
+    /// The LoRAs that take part in the next image.
+    fn used_loras(&self, known: Known<'_>) -> impl Iterator<Item = &LoraRow> {
+        let base = self.base();
+        self.loras
+            .iter()
+            .filter(move |row| row.on && known.lora_state(&row.file, &base).is_usable())
+    }
+
+    /// What shapes the next image besides the prompt. It stays from one image to the next, so it
+    /// has to be easy to see: otherwise the model seems to remember earlier prompts.
+    pub fn extras(&self, known: Known<'_>) -> Vec<String> {
+        let count = |number: usize, one: &str| match number {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            _ => Some(format!("{number} {one}s")),
+        };
+        let preset = self.preset.as_deref().and_then(|id| known.preset(id));
+        let is_checkpoint = matches!(self.base(), Base::Checkpoint(_));
+        let has_negative = is_checkpoint && !self.sdxl.negative.trim().is_empty();
+        [
+            preset.map(|preset| format!("preset {}", preset.name)),
+            count(self.used_sources().len(), "picture"),
+            count(self.used_loras(known).count(), "LoRA"),
+            has_negative.then(|| "negative prompt".into()),
+            self.seed_locked.then(|| "fixed seed".into()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
     /// What an SDXL model should avoid.
     pub fn full_negative(&self, known: Known<'_>) -> String {
         let preset = self.preset.as_deref().and_then(|id| known.preset(id));
@@ -567,11 +611,8 @@ impl Create {
                 params.extend([("image", picture(0)), ("control", control)]);
             }
         }
-        let used = |row: &&LoraRow| row.on && known.lora_state(&row.file, &base).is_usable();
         let loras: Vec<LoraUse> = self
-            .loras
-            .iter()
-            .filter(used)
+            .used_loras(known)
             .map(|row| LoraUse { file: row.file.clone(), strength: row.strength as f32 / 100.0 })
             .collect();
         let preset = self.preset.clone().filter(|id| known.preset(id).is_some());
@@ -590,6 +631,7 @@ impl Create {
             written_prompt: (written != prompt).then(|| written.clone()),
             preset: preset.clone(),
             agent: None,
+            training: None,
         };
         Ok((0..self.images).map(spec).collect())
     }

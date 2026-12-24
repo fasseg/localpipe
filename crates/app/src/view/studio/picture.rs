@@ -12,7 +12,7 @@ use crate::state::studio::prepare::Kind as Object;
 use crate::state::studio::{From, Look, MAX_PICTURES, Unsuitable};
 use crate::state::{Menu, Message, OFFERED_RESULTS, State};
 use crate::theme::{self, color, size, space};
-use crate::view::create::{Fit, model};
+use crate::view::create::{Fit, full_text, model};
 use crate::widgets::focus::Focus;
 use crate::widgets::{
     Kind, action, body, caption, cover, elide, field, gap, icon, icon_button, label, note,
@@ -72,8 +72,18 @@ fn description(state: &State, fit: Fit) -> Element<'_, Message> {
         .padding(fit.pick(space::M, 10.0))
         .height(fit.pick(112.0, 84.0))
         .style(theme::editor);
-    let tip = "Only the object itself. A plain background and even light are added for you.";
-    let prompt = column![label("What should it be?"), editor, caption(tip)].spacing(space::S);
+    let tip = match studio.kind {
+        Object::Character => {
+            "Only the character. A pose with stretched out arms, a plain background and even light \
+             are always added, because a 3D model needs them."
+        }
+        _ => {
+            "Only the object itself. A plain background and even light are always added, because a \
+             3D model needs them."
+        }
+    };
+    let full = full_text(state, form, words);
+    let prompt = column![label("What should it be?"), editor, caption(tip), full].spacing(space::S);
 
     let count = form.images;
     let set = |count| words(Words::Images(count));

@@ -12,6 +12,7 @@ use crate::state::create::{Message as Edit, Shown};
 use crate::state::images::{Key, Picture, Quality, Slot};
 use crate::state::made::{Made, is_result};
 use crate::state::mask::{self, Mask};
+use crate::state::training;
 use crate::state::{Message, RECENT_RESULTS, State, summary};
 use crate::theme::{self, color, radius, size, space};
 use crate::view::{actions, working, zoom_controls};
@@ -94,6 +95,18 @@ fn waiting(state: &State) -> Element<'_, Message> {
             )
             .push(Space::new().height(space::S))
             .push(action(Kind::Secondary, "Start engine", start).icon(Icon::Play))
+        }
+        EngineState::Ready if state.running_training().is_some() => {
+            let pause = state.running_training().map(|run| training::Message::Pause(run.id));
+            let pause = action(Kind::Secondary, "Pause the training", pause.map(Message::Training));
+            message(
+                busy(),
+                "A training is running",
+                "Your image waits until it is finished. If you pause the training, the image is \
+                 made first. Nothing is lost, and \"Go on\" continues it later.",
+            )
+            .push(Space::new().height(space::S))
+            .push(pause.icon(Icon::Pause))
         }
         EngineState::Ready => message(busy(), "Next in line", "This image starts in a moment."),
         EngineState::Stopping => message(

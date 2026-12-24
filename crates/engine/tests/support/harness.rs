@@ -41,6 +41,8 @@ impl Project {
             ("text_to_texture.json", "text_to_texture.json"),
             ("texture_to_maps.json", "texture_to_maps.json"),
             ("texture_to_maps_2k.json", "texture_to_maps_2k.json"),
+            ("train_lora.json", "train_lora.json"),
+            ("describe_pictures.json", "describe_pictures.json"),
         ] {
             let template = source.join("workflows").join(template);
             std::fs::copy(template, paths.workflows().join(name)).unwrap();
@@ -306,6 +308,7 @@ pub fn spec(prompt: &str) -> JobSpec {
         written_prompt: None,
         preset: None,
         agent: None,
+        training: None,
     }
 }
 

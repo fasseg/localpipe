@@ -219,7 +219,7 @@ fn square<'a, Message: Clone + 'a>(
 
 pub fn tip_above<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
-    help: &'a str,
+    help: impl IntoFragment<'a>,
 ) -> Element<'a, Message> {
     let bubble = container(text(help).size(size::CAPTION))
         .padding([space::XS + 2.0, space::S])

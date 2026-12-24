@@ -1,5 +1,7 @@
 //! Characters: what loading makes of good and broken skins, and what poses do to pictures.
 
+use lp_core::Movement;
+use lp_core::movement::Act;
 use lp_core::rig::{Bone, Move, Pose};
 
 use super::load::corners;
@@ -417,8 +419,12 @@ fn bones_tied_into_a_knot_do_not_hang() {
     assert!(!glb.model().has_skeleton());
 }
 
-fn posed(pose: Pose) -> View {
-    View { pose, ..plain(Shading::Colour) }
+fn posed(act: impl Into<Act>) -> View {
+    View { act: act.into(), ..plain(Shading::Colour) }
+}
+
+fn walk() -> Act {
+    Movement::find("walk").unwrap().into()
 }
 
 /// Left, top, right and bottom of what a picture shows.
@@ -440,7 +446,7 @@ fn in_rest_a_character_looks_like_the_same_model_without_bones() {
     }
     // A model without a skeleton ignores poses.
     let Some(rest) = taken(&statue, front(), posed(Pose::Rest)) else { return };
-    assert_eq!(taken(&statue, front(), View { time: 3.0, ..posed(Pose::Walk) }).unwrap(), rest);
+    assert_eq!(taken(&statue, front(), View { time: 3.0, ..posed(walk()) }).unwrap(), rest);
 }
 
 #[test]
@@ -487,13 +493,13 @@ fn a_pose_moves_the_surface_in_every_view() {
 fn the_shadow_follows_the_pose() {
     let character = person(head).model();
     let above = Camera::default().looking_from(Side::Top).zoomed(-6.0);
-    let lit = |pose: Pose| View { pose, grid: false, ..View::default() };
+    let lit = |pose: Pose| View { act: pose.into(), grid: false, ..View::default() };
     let Some(rest) = taken(&character, above, lit(Pose::Rest)) else { return };
     let up = taken(&character, above, lit(Pose::ArmsUp)).unwrap();
     // How dark the ground is where the middle of the left forearm throws its shadow.
     let towards_light = vec3(-0.50, 0.62, 0.60);
     let shadow_of_forearm = |pose: Pose, picture: &image::RgbaImage| {
-        let posed = character.0.skeleton.as_ref().unwrap().pose(pose, 0.0);
+        let posed = character.0.skeleton.as_ref().unwrap().act(pose.into(), 0.0);
         let at = |bone: Bone| posed.from_rest[bone as usize].point(head(bone));
         let forearm = (at(Bone::LeftLowerArm) + at(Bone::LeftHand)) * 0.5;
         let ground = forearm - towards_light * (forearm.y / towards_light.y);
@@ -509,18 +515,20 @@ fn the_shadow_follows_the_pose() {
 }
 
 #[test]
-fn a_walk_goes_on_with_the_time_and_other_poses_stand_still() {
+fn a_walk_goes_on_with_the_time_and_poses_stand_still() {
     let character = person(head).model();
     let side = Camera::default().looking_from(Side::Left);
-    let at = |pose: Pose, time: f32| taken(&character, side, View { time, ..posed(pose) });
-    let Some(start) = at(Pose::Walk, 0.0) else { return };
-    let later = at(Pose::Walk, 0.3).unwrap();
+    let at = |act: Act, time: f32| taken(&character, side, View { time, ..posed(act) });
+    let Some(start) = at(walk(), 0.0) else { return };
+    let later = at(walk(), 0.3).unwrap();
     assert!(difference(&start, &later) > 0.5, "{}", difference(&start, &later));
     // After a whole step everything is where it was.
-    assert!(difference(&start, &at(Pose::Walk, 1.1).unwrap()) < 0.02);
-    assert_eq!(at(Pose::Kick, 0.0), at(Pose::Kick, 0.3));
+    assert!(
+        difference(&start, &at(walk(), Movement::find("walk").unwrap().seconds).unwrap()) < 0.02
+    );
+    assert_eq!(at(Pose::Kick.into(), 0.0), at(Pose::Kick.into(), 0.3));
     // No time at all is the beginning.
-    assert_eq!(at(Pose::Walk, f32::NAN).unwrap(), start);
+    assert_eq!(at(walk(), f32::NAN).unwrap(), start);
 }
 
 #[test]
@@ -528,25 +536,24 @@ fn a_viewer_in_a_window_shows_the_pose_that_a_picture_shows() {
     let Some(mut stage) = stage("wgpu", (256.0, 256.0), 1.0) else { return };
     let character = person(head).model();
     let camera = front().zoomed(-2.0);
-    for pose in [Pose::Rest, Pose::ArmsUp, Pose::Kick] {
-        let page = || -> iced::Element<'_, ()> {
-            crate::viewport(&character, camera, posed(pose), |_| ())
-        };
+    for act in [Pose::Rest.into(), Pose::ArmsUp.into(), walk()] {
+        let page =
+            || -> iced::Element<'_, ()> { crate::viewport(&character, camera, posed(act), |_| ()) };
         let window = stage.settled(page);
-        let picture = taken(&character, camera, posed(pose)).unwrap();
+        let picture = taken(&character, camera, posed(act)).unwrap();
         let differs = |(window, picture): (&image::Rgba<u8>, &image::Rgba<u8>)| {
             (window.0[..3] != BACKGROUND) != (picture.0[3] > 0)
         };
         let wrong = window.pixels().zip(picture.pixels()).filter(|pixels| differs(*pixels)).count();
         // Some pixels at slanted edges; a pose moves thousands.
-        assert!(wrong < 100, "{pose:?}: {wrong} pixels");
+        assert!(wrong < 100, "{act:?}: {wrong} pixels");
     }
 }
 
 /// Where the bones of a person begin whose arms hang the way `Pose::ArmsDown` wants them.
 fn hanging(bone: Bone) -> Vec3 {
     let towards = |bone: Bone| {
-        let moves = Pose::ArmsDown.at(0.0);
+        let moves = Pose::ArmsDown.moves();
         let Some((_, Move::Point(towards))) = moves.into_iter().find(|(moved, _)| *moved == bone)
         else {
             panic!("the pose should say where {bone:?} points");
@@ -577,7 +584,7 @@ fn a_pose_that_changes_nothing_shows_the_model_in_rest() {
     glb.skinned("person", &shape, skin, &follows(&bones, 0));
     let character = glb.model();
     for (camera, shading) in [(front(), Shading::Colour), (Camera::default(), Shading::Lit)] {
-        let view = |pose: Pose| View { pose, shading, ..View::default() };
+        let view = |pose: Pose| View { act: pose.into(), shading, ..View::default() };
         let Some(rest) = taken(&character, camera, view(Pose::Rest)) else { return };
         let down = taken(&character, camera, view(Pose::ArmsDown)).unwrap();
         // The arms alone, stretched out, are a hundred times as much.
@@ -593,11 +600,11 @@ fn show_the_person_of_blocks() {
     let Some(folder) = std::env::var_os("LP_SHOW") else { return };
     let character = person(head).model();
     for pose in Pose::ALL {
-        let view = View { pose, time: 0.275, ..View::default() };
+        let view = View { act: pose.into(), ..View::default() };
         let camera = Camera::default().zoomed(-2.0);
         let picture = crate::picture(&character, camera, view, (480, 480)).unwrap();
         picture.save(std::path::Path::new(&folder).join(format!("blocks_{pose:?}.png"))).unwrap();
-        let view = View { pose, ..plain(Shading::Colour) };
+        let view = posed(pose);
         let picture = taken(&character, front().zoomed(-2.0), view).unwrap();
         picture.save(std::path::Path::new(&folder).join(format!("front_{pose:?}.png"))).unwrap();
     }

@@ -73,6 +73,12 @@ const OPEN_MATERIALS: Offer = offer(
     "Open in Materials",
     "Continues with it on the Materials page, with all its settings",
 );
+const FOR_LORA: Offer = offer(
+    Action::UseForTraining,
+    Icon::GraduationCap,
+    "Use for a LoRA",
+    "Teaches a LoRA with this picture",
+);
 const COMPARE: Offer =
     offer(Action::Compare, Icon::Columns2, "Compare", "Shows it next to another picture");
 const REUSE: Offer =
@@ -99,8 +105,18 @@ pub fn bar<'a>(state: &'a State, job: &'a Job, narrow: bool) -> Element<'a, Mess
         }
         action(Kind::Secondary, offer.name, message).icon(offer.symbol).height(32.0).into()
     });
-    let rest =
-        &[&MAKE_3D, &MAKE_TEXTURE, &CUT_OUT, &REPAINT, &EDIT, &COMPARE, &REUSE, &FOLDER, &DELETE];
+    let rest = &[
+        &MAKE_3D,
+        &MAKE_TEXTURE,
+        &FOR_LORA,
+        &CUT_OUT,
+        &REPAINT,
+        &EDIT,
+        &COMPARE,
+        &REUSE,
+        &FOLDER,
+        &DELETE,
+    ];
     row![favourite(job)]
         .extend(direct)
         .push(more(state, job, rest))
@@ -117,7 +133,8 @@ pub fn panel<'a>(state: &'a State, job: &'a Job) -> Element<'a, Message> {
     };
     let show = Message::Act(On { action: Action::Show, job: job.id });
     let show = action(Kind::Secondary, "Open", Some(show)).icon(Icon::Maximize2).height(32.0);
-    let rest = &[&MAKE_3D, &MAKE_TEXTURE, &CUT_OUT, &REPAINT, &EDIT, &REUSE, &FOLDER, &DELETE];
+    let rest =
+        &[&MAKE_3D, &MAKE_TEXTURE, &FOR_LORA, &CUT_OUT, &REPAINT, &EDIT, &REUSE, &FOLDER, &DELETE];
     column![
         row![show.wide(), favourite(job), more(state, job, rest)].spacing(space::S),
         row![button(&START), button(&VARIATIONS)].spacing(space::S),

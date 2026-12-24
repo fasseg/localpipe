@@ -3,17 +3,16 @@
 //! A model is kept as it stands in rest. A pose is a table with one matrix for every bone that
 //! takes the surface from there to its new place; the graphics card applies it to every corner.
 
-use lp_core::rig::{Bone, Move, Pose};
+use lp_core::movement::Act;
+use lp_core::rig::{Bone, Move};
 
-use crate::math::{Mat4, Vec3};
+use crate::math::{Mat4, Vec3, vec3};
+use crate::movement::{self, FEET, Moment};
 
 /// As many bones as the table of the graphics card holds. Characters for games have fewer.
 pub const MAX_BONES: usize = 256;
 /// Bytes of the `Bones` of `skin.wgsl`.
 pub const TABLE: usize = MAX_BONES * 64;
-
-/// The bones that stand on the ground.
-const FEET: [Bone; 4] = [Bone::LeftFoot, Bone::LeftToes, Bone::RightFoot, Bone::RightToes];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skeleton {
@@ -62,9 +61,82 @@ impl Skeleton {
         }
     }
 
-    /// The table of a pose after some seconds.
-    pub fn pose(&self, pose: Pose, seconds: f32) -> Posed {
-        self.posed(&pose.at(if seconds.is_finite() { seconds } else { 0.0 }))
+    /// The table of a pose, or of a movement that has been playing for some seconds.
+    pub fn act(&self, act: Act, seconds: f32) -> Posed {
+        match act {
+            Act::Pose(pose) => self.posed(&pose.moves()),
+            Act::Movement(movement) => match movement::at(movement, seconds) {
+                Some(moment) => self.play(&moment),
+                None => self.posed(&[]),
+            },
+        }
+    }
+
+    /// Puts a moment of a movement onto this character. `python/tools/movements.py` does the same
+    /// for exports, so that they show what was seen here.
+    ///
+    /// Every bone turns as far as that of the figure which the movement was made with. The arms of
+    /// that figure are stretched out to the sides, so those of the character are taken there first.
+    fn play(&self, moment: &Moment) -> Posed {
+        let head = |bone: Bone| self.joints[self.joint(bone)].head;
+        let stretched = |bone: Bone| {
+            let bone = match bone {
+                Bone::LeftUpperArm | Bone::LeftLowerArm => bone,
+                Bone::RightUpperArm | Bone::RightLowerArm => bone,
+                Bone::LeftHand => Bone::LeftLowerArm,
+                Bone::RightHand => Bone::RightLowerArm,
+                _ => return Mat4::IDENTITY,
+            };
+            let side = if bone < Bone::RightShoulder { 1.0 } else { -1.0 };
+            let now = self.along(bone);
+            now.map_or(Mat4::IDENTITY, |now| Mat4::turn_between(now, vec3(side, 0.0, 0.0)))
+        };
+        let mut named = vec![None; self.joints.len()];
+        for bone in Bone::ALL.into_iter().skip(1) {
+            named[self.joint(bone)] = Some(bone);
+        }
+        let ground = head(Bone::Root).y;
+        let height = head(Bone::Hips).y - ground;
+        let from_rest = self.placed(|index, with_parent| {
+            let bone = named[index]?;
+            let rest = self.joints[index].head;
+            let place = match bone {
+                Bone::Hips => {
+                    let by = moment.hips * height;
+                    vec3(rest.x + by.x, ground + by.y, rest.z + by.z)
+                }
+                _ => with_parent.point(rest),
+            };
+            let turn = moment.turned[bone as usize] * stretched(bone);
+            Some(Mat4::moved(place) * turn * Mat4::moved(-rest))
+        });
+        // Longer or shorter legs would sink into the ground or float above it.
+        self.standing(from_rest, moment.rise * height)
+    }
+
+    /// Asks for every joint, parents first, where it goes. `None` lets it follow its parent.
+    fn placed(&self, place: impl Fn(usize, Mat4) -> Option<Mat4>) -> Vec<Mat4> {
+        let mut from_rest = vec![Mat4::IDENTITY; self.joints.len()];
+        for &index in &self.order {
+            let parent = self.joints[index].parent;
+            let with_parent = parent.map_or(Mat4::IDENTITY, |parent| from_rest[parent]);
+            from_rest[index] = place(index, with_parent).unwrap_or(with_parent);
+        }
+        from_rest
+    }
+
+    /// Moves the character up or down until its lowest foot is `rise` above where it is in rest.
+    fn standing(&self, from_rest: Vec<Mat4>, rise: f32) -> Posed {
+        let above = |bone: Bone| {
+            let head = self.joints[self.joint(bone)].head;
+            from_rest[self.joint(bone)].point(head).y - head.y
+        };
+        let lowest = FEET.map(above).into_iter().fold(f32::INFINITY, f32::min);
+        let up = Mat4::moved(Vec3::UP * (rise - lowest));
+        // The root stays where the game has put the character.
+        let root = self.joint(Bone::Root);
+        let all = from_rest.into_iter().enumerate();
+        Posed { from_rest: all.map(|(at, m)| if at == root { m } else { up * m }).collect() }
     }
 
     /// Moves the bones as `lp_core::rig` describes it, and then the whole character until its
@@ -74,37 +146,23 @@ impl Skeleton {
         for (bone, change) in moves {
             wanted[self.joint(*bone)] = Some((*bone, *change));
         }
-        let mut from_rest = vec![Mat4::IDENTITY; self.joints.len()];
-        for &index in &self.order {
-            let joint = &self.joints[index];
-            let with_parent = joint.parent.map_or(Mat4::IDENTITY, |parent| from_rest[parent]);
-            let own = wanted[index].and_then(|(bone, change)| match change {
+        let from_rest = self.placed(|index, with_parent| {
+            let (bone, change) = wanted[index]?;
+            let own = match change {
                 Move::Turn(axis, degrees) if degrees.is_finite() => {
-                    Vec3::from(axis).direction().map(|axis| Mat4::turn(axis, degrees.to_radians()))
+                    Mat4::turn(Vec3::from(axis).direction()?, degrees.to_radians())
                 }
-                Move::Turn(..) => None,
+                Move::Turn(..) => return None,
                 Move::Point(towards) => {
                     let now = with_parent.vector(self.along(bone)?).direction()?;
-                    Some(Mat4::turn_between(now, Vec3::from(towards).direction()?))
+                    Mat4::turn_between(now, Vec3::from(towards).direction()?)
                 }
-            });
-            // A bone turns around its head, where its parent has put it.
-            from_rest[index] = match own {
-                Some(own) => {
-                    let head = with_parent.point(joint.head);
-                    Mat4::moved(head) * own * Mat4::moved(-head) * with_parent
-                }
-                None => with_parent,
             };
-        }
-
-        let rise = |bone: &Bone| {
-            let head = self.joints[self.joint(*bone)].head;
-            from_rest[self.joint(*bone)].point(head).y - head.y
-        };
-        let lowest = FEET.iter().map(rise).fold(f32::INFINITY, f32::min);
-        let down = Mat4::moved(Vec3::UP * -lowest);
-        Posed { from_rest: from_rest.into_iter().map(|pose| down * pose).collect() }
+            // A bone turns around its head, where its parent has put it.
+            let head = with_parent.point(self.joints[index].head);
+            Some(Mat4::moved(head) * own * Mat4::moved(-head) * with_parent)
+        });
+        self.standing(from_rest, 0.0)
     }
 
     /// The direction of a bone in rest: from its head to the head of the next bone, or for the
@@ -165,8 +223,10 @@ impl Posed {
 
 #[cfg(test)]
 pub mod tests {
+    use lp_core::Movement;
+    use lp_core::rig::Pose;
+
     use super::*;
-    use crate::math::vec3;
 
     /// Where the bones of a person of 1.8 metres begin who stands with the arms stretched out
     /// to the sides.
@@ -303,26 +363,166 @@ pub mod tests {
     #[test]
     fn every_pose_keeps_the_bones_as_long_as_they_are() {
         let person = person();
-        assert!(person.pose(Pose::Rest, 3.0).from_rest.iter().all(|at| *at == Mat4::IDENTITY));
-        for pose in Pose::ALL {
+        let rest = person.act(Act::default(), 3.0);
+        assert!(rest.from_rest.iter().all(|at| *at == Mat4::IDENTITY));
+        for act in every_act() {
             for seconds in [0.0, 0.3, 0.77, f32::NAN] {
-                let posed = person.pose(pose, seconds);
+                let posed = person.act(act, seconds);
                 assert_eq!(posed.table().len(), TABLE);
                 for bone in Bone::ALL {
                     let matrix = &posed.from_rest[bone as usize];
-                    assert!(matrix.is_finite() && !matrix.mirrors(), "{pose:?} {bone:?}");
-                    let Some(parent) = bone.parent() else { continue };
+                    assert!(matrix.is_finite() && !matrix.mirrors(), "{act:?} {bone:?}");
+                    // The root stays on the ground while the hips move.
+                    let Some(parent) = bone.parent().filter(|_| bone != Bone::Hips) else {
+                        continue;
+                    };
                     let before = (head(bone) - head(parent)).length();
                     let after = (posed_head(&posed, bone) - posed_head(&posed, parent)).length();
-                    assert!((before - after).abs() < 1e-4, "{pose:?} {bone:?}");
+                    assert!((before - after).abs() < 1e-4, "{act:?} {bone:?}");
                 }
                 let lowest = FEET.map(|foot| posed_head(&posed, foot).y - head(foot).y);
                 let lowest = lowest.into_iter().fold(f32::INFINITY, f32::min);
-                assert!(lowest.abs() < 1e-4, "{pose:?}: {lowest}");
+                assert!(lowest.abs() < 1e-4 || act.moves(), "{act:?}: {lowest}");
+                assert_eq!(posed.from_rest[Bone::Root as usize], Mat4::IDENTITY);
                 let radius = posed.radius(&person, vec3(0.0, 0.9, 0.0));
-                assert!((0.9..2.0).contains(&radius), "{pose:?}: {radius}");
+                assert!((0.9..2.2).contains(&radius), "{act:?}: {radius}");
             }
         }
+    }
+
+    fn every_act() -> impl Iterator<Item = Act> {
+        let poses = Pose::ALL.into_iter().map(Act::from);
+        poses.chain(Movement::all().iter().map(Act::from))
+    }
+
+    /// A skeleton with these places of its bones.
+    fn skeleton(head: impl Fn(Bone) -> Vec3) -> Skeleton {
+        let joint = |bone: Bone| Joint {
+            parent: bone.parent().map(|parent| parent as usize),
+            head: head(bone),
+            reach: 0.1,
+        };
+        Skeleton::new(Bone::ALL.map(joint).to_vec(), |bone| Some(bone as usize)).unwrap()
+    }
+
+    /// The directions of the limbs of a character, which are what a movement looks like.
+    fn limbs(skeleton: &Skeleton, act: Act, seconds: f32) -> Vec<Vec3> {
+        let posed = skeleton.act(act, seconds);
+        let at =
+            |bone: Bone| posed.from_rest[bone as usize].point(skeleton.joints[bone as usize].head);
+        let ends = [
+            (Bone::LeftUpperArm, Bone::LeftLowerArm),
+            (Bone::LeftLowerArm, Bone::LeftHand),
+            (Bone::RightUpperArm, Bone::RightLowerArm),
+            (Bone::RightLowerArm, Bone::RightHand),
+            (Bone::LeftUpperLeg, Bone::LeftLowerLeg),
+            (Bone::RightLowerLeg, Bone::RightFoot),
+        ];
+        ends.map(|(from, to)| (at(to) - at(from)).direction().unwrap()).to_vec()
+    }
+
+    /// The same person with hanging arms, which are bent forward a little.
+    fn hanging() -> Skeleton {
+        skeleton(|bone| {
+            let side = if bone < Bone::RightShoulder { 1.0 } else { -1.0 };
+            match bone {
+                Bone::LeftLowerArm | Bone::RightLowerArm => vec3(0.25 * side, 1.16, 0.0),
+                Bone::LeftHand | Bone::RightHand => vec3(0.27 * side, 0.92, 0.06),
+                other => head(other),
+            }
+        })
+    }
+
+    #[test]
+    fn a_movement_looks_the_same_however_the_arms_were_made() {
+        let hanging = hanging();
+        for id in ["walk", "punch", "dance", "climb_ledge", "die"] {
+            let act = Movement::find(id).unwrap().into();
+            for seconds in [0.0, 0.2, 0.5] {
+                let both = limbs(&person(), act, seconds).into_iter();
+                for (a, b) in both.zip(limbs(&hanging, act, seconds)) {
+                    assert!(close(a, b), "{id} after {seconds}: {a:?} {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_export_puts_the_bones_where_they_are_shown() {
+        // Computed by `python/tools/movements.py`, at thirty frames a second.
+        let exported = [
+            (Bone::Head, "punch", 10, [-0.0548, 1.4997, 0.0903]),
+            (Bone::LeftHand, "punch", 10, [0.0418, 1.3677, 0.7763]),
+            (Bone::RightToes, "punch", 10, [-0.2873, 0.0194, -0.1317]),
+            (Bone::LeftHand, "roll", 15, [0.2417, 0.2738, -0.1409]),
+            (Bone::RightLowerArm, "roll", 15, [-0.3853, 0.5931, 0.0229]),
+            (Bone::RightToes, "roll", 15, [-0.2161, 1.0095, -0.7355]),
+            (Bone::Head, "run", 7, [-0.0566, 1.5114, 0.2570]),
+            (Bone::LeftHand, "run", 7, [0.2683, 0.9873, 0.3330]),
+            (Bone::RightToes, "run", 7, [-0.1074, 0.3824, 0.5385]),
+            (Bone::LeftHand, "climb_ledge", 20, [0.4406, 1.0476, -0.1146]),
+            (Bone::RightToes, "climb_ledge", 20, [-0.0897, 0.3456, -0.7996]),
+        ];
+        let person = hanging();
+        for (bone, id, frame, place) in exported {
+            let posed = person.act(Movement::find(id).unwrap().into(), frame as f32 / 30.0);
+            let head = person.joints[bone as usize].head;
+            let shown = posed.from_rest[bone as usize].point(head);
+            assert!((shown - place.into()).length() < 5e-4, "{id} {bone:?}: {shown:?}");
+        }
+    }
+
+    #[test]
+    fn long_and_short_legs_stand_on_the_ground() {
+        // Hips at half the height, and the shoulders where they were.
+        let short = skeleton(|bone| {
+            let at = head(bone);
+            let is_leg = bone.name().contains("Leg") || bone.name().contains("Foot");
+            if is_leg || bone == Bone::Hips { vec3(at.x, at.y * 0.5, at.z) } else { at }
+        });
+        for (person, height) in [(person(), 1.0), (short, 0.5)] {
+            for (id, most) in [("idle", 0.01), ("walk", 0.02), ("dance", 0.1), ("crouch", 0.05)] {
+                let movement = Movement::find(id).unwrap();
+                for step in 0..20 {
+                    let seconds = movement.seconds * step as f32 / 20.0;
+                    let posed = person.act(movement.into(), seconds);
+                    let above = |foot: Bone| {
+                        let head = person.joints[foot as usize].head;
+                        posed.from_rest[foot as usize].point(head).y - head.y
+                    };
+                    let lowest = FEET.map(above).into_iter().fold(f32::INFINITY, f32::min);
+                    let wrong = !(-0.02..most).contains(&(lowest / height));
+                    assert!(!wrong, "{id} after {seconds}: {lowest}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_walk_walks() {
+        let walk = Movement::find("walk").unwrap();
+        let person = person();
+        let after = |share: f32| person.act(walk.into(), walk.seconds * share);
+        // One foot is in front of the other one, and half a round later it is behind it.
+        let ahead = |posed: &Posed| {
+            posed_head(posed, Bone::LeftFoot).z - posed_head(posed, Bone::RightFoot).z
+        };
+        let steps: Vec<f32> = (0..8).map(|step| ahead(&after(step as f32 / 8.0))).collect();
+        let (most, least) =
+            (steps.iter().copied().fold(0.0, f32::max), steps.iter().copied().fold(0.0, f32::min));
+        assert!(most > 0.25 && least < -0.25, "{steps:?}");
+        for step in 0..4 {
+            assert!((steps[step] + steps[step + 4]).abs() < 0.1, "{steps:?}");
+        }
+        // The arms hang, and the head stays up.
+        let hand = posed_head(&after(0.0), Bone::LeftHand);
+        assert!(hand.y < 1.1 && hand.x > 0.1, "{hand:?}");
+        assert!(posed_head(&after(0.3), Bone::Head).y > 1.5);
+        // The end is the beginning.
+        assert!(close(
+            posed_head(&after(0.0), Bone::LeftToes),
+            posed_head(&after(1.0), Bone::LeftToes)
+        ));
     }
 
     #[test]

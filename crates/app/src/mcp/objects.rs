@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use lp_core::asset::{PREPARE, file_name};
+use lp_core::movement::USUAL;
 use lp_core::rig::RIG;
-use lp_core::{ExportProfile, Job, JobSpec};
+use lp_core::{ExportProfile, Job, JobSpec, Movement};
 
 use super::answer::{Answer, word};
 use super::params::{
@@ -295,7 +296,27 @@ pub fn destination(
     if is_used && !replace {
         return Err(exists(&target));
     }
-    Ok(Destination { profile, folder, replace })
+    Ok(Destination { profile, folder, movements: Vec::new(), replace })
+}
+
+/// What a character can do in the game. `given` is what the agent has asked for.
+fn movements(given: Option<Vec<String>>, is_character: bool) -> Told<Vec<String>> {
+    match given {
+        Some(ids) if !is_character && !ids.is_empty() => {
+            Err("Only a `character` can have `movements`.".into())
+        }
+        Some(ids) => ids.iter().map(|id| Ok(movement(id)?.id.clone())).collect(),
+        None if is_character => Ok(USUAL.map(Into::into).into()),
+        None => Ok(Vec::new()),
+    }
+}
+
+pub fn movement(id: &str) -> Told<&'static Movement> {
+    let id = id.trim();
+    Movement::find(id).ok_or_else(|| {
+        let ids: Vec<&str> = Movement::all().iter().map(|movement| movement.id.as_str()).collect();
+        format!("There is no movement {id:?}. There are: {}.", ids.join(", "))
+    })
 }
 
 pub async fn game_asset(shop: &Arc<Shop>, params: MakeGameAsset, caller: &Caller) -> Told<Answer> {
@@ -330,7 +351,8 @@ pub async fn game_asset(shop: &Arc<Shop>, params: MakeGameAsset, caller: &Caller
     let is_character = kind == Kind::Character;
     let last = if is_character { RIG } else { PREPARE };
     let place = (params.folder.as_deref(), params.engine, params.replace);
-    let to = destination(shop, place, last, &form.file_name())?;
+    let mut to = destination(shop, place, last, &form.file_name())?;
+    to.movements = movements(params.movements, is_character)?;
 
     let (title, object) = (plan.object.title.clone(), plan.object.clone());
     let steps = plan.start.steps() + 3 + usize::from(is_character);
@@ -491,7 +513,8 @@ pub async fn add_skeleton(shop: &Arc<Shop>, params: AddSkeleton, caller: &Caller
     let run = |maker: Maker| async move {
         skeleton(&maker, &object, &job, params.bend).await?;
         maker.suggest(
-            "Judge it with `look` in the poses `squat` and `arms_up`, then use `export_asset`.",
+            "Judge it with `look` in the poses `squat` and `arms_up` and in the movement `walk`, \
+             then use `export_asset`, which takes the `movements` that the game needs.",
         );
         Ok(())
     };
@@ -518,7 +541,8 @@ pub async fn export(shop: &Arc<Shop>, params: ExportAsset) -> Told<Answer> {
     shop.need_tools(&shop.stock().await?)?;
     let name = made::text(&job, "name").unwrap_or("model");
     let place = (params.folder.as_deref(), params.engine, params.replace);
-    let to = destination(shop, place, &job.spec.workflow, name)?;
+    let mut to = destination(shop, place, &job.spec.workflow, name)?;
+    to.movements = movements(params.movements, what(&job) == Some(What::Rigged))?;
     Ok(Answer::new(&to.export(shop, job.id).await?))
 }
 

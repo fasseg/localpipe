@@ -7,7 +7,7 @@ use image::{DynamicImage, RgbImage, imageops};
 use lp_core::api::{Event, Export, Progress};
 use lp_core::asset::is_tool_job;
 use lp_core::material::{BASE_COLOR, HEIGHT, NORMAL, OCCLUSION, ORM, ROUGHNESS};
-use lp_core::rig::Joints;
+use lp_core::rig::{Joints, RIG};
 use lp_core::{ExportProfile, Job, JobId, JobStatus};
 
 use super::figure::Thing;
@@ -167,11 +167,16 @@ impl Demo {
         job: JobId,
         profile: ExportProfile,
         folder: PathBuf,
+        movements: Vec<String>,
         replace: bool,
     ) {
-        let result = self.write_export(job, profile, &folder, replace);
+        let result = self.write_export(job, profile, &folder, &movements, replace);
         if matches!(result, Export::Done { .. }) {
             (self.settings.export_profile, self.settings.export_folder) = (profile, Some(folder));
+            let job = self.jobs.iter().find(|other| other.id == job);
+            if job.is_some_and(|job| job.spec.workflow == RIG) {
+                self.settings.export_movements = movements;
+            }
             self.send(Event::Settings(self.settings.clone()));
         }
         self.send(Event::Exported { job, profile, result });
@@ -182,9 +187,10 @@ impl Demo {
         job: JobId,
         profile: ExportProfile,
         folder: &Path,
+        movements: &[String],
         replace: bool,
     ) -> Export {
-        self.try_export(job, profile, folder, replace).unwrap_or_else(|error| {
+        self.try_export(job, profile, folder, movements, replace).unwrap_or_else(|error| {
             Export::Failed(format!("The files could not be written: {error}"))
         })
     }
@@ -194,6 +200,7 @@ impl Demo {
         id: JobId,
         profile: ExportProfile,
         folder: &Path,
+        movements: &[String],
         replace: bool,
     ) -> anyhow::Result<Export> {
         let job = self.jobs.iter().find(|job| job.id == id);
@@ -223,7 +230,13 @@ impl Demo {
             Some(Kind::Pieces) => 1,
             _ => 0,
         });
-        let files = wanted.map(copy).collect::<anyhow::Result<_>>()?;
+        let mut files: Vec<PathBuf> = wanted.map(copy).collect::<anyhow::Result<_>>()?;
+        // The invented figure keeps still, but says what it would do.
+        if job.spec.workflow == RIG && !movements.is_empty() {
+            let file = target.join("README.txt");
+            std::fs::write(&file, format!("Movements: {}\n", movements.join(", ")))?;
+            files.push(file);
+        }
         Ok(Export::Done { folder: target, files })
     }
 }

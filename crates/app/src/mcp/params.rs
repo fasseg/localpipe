@@ -135,7 +135,6 @@ words!(PoseName => Pose {
     Squat => Pose::Squat,
     Kick => Pose::Kick,
     Twist => Pose::Twist,
-    Walk => Pose::Walk,
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -321,6 +320,8 @@ pub struct MakeGameAsset {
     /// Default: the engine of the project, if its files show which one it is, otherwise `blender`,
     /// which is a plain GLB.
     pub engine: Option<Engine>,
+    /// What a `character` can do, as ids of `movements` in `overview`. Default: idle, walk and run.
+    pub movements: Option<Vec<String>>,
     /// Folder in the project. A new folder for this asset is made in it. Default: `assets`.
     pub folder: Option<String>,
     /// Replace an earlier export with this name. Default: false.
@@ -485,6 +486,9 @@ pub struct ExportAsset {
     pub folder: Option<String>,
     /// Default: the engine of the project, otherwise `blender`. Not used for pictures.
     pub engine: Option<Engine>,
+    /// What a `character` can do, as ids of `movements` in `overview`. Default: idle, walk and run.
+    /// An empty list exports only the skeleton.
+    pub movements: Option<Vec<String>>,
     /// Only for pictures: name of the file. Others keep the name they were made with.
     pub name: Option<String>,
     /// Replace an earlier export. Default: false.
@@ -502,6 +506,9 @@ pub struct Look {
     pub sides: Vec<View>,
     /// For a `character`: try its skeleton in this pose.
     pub pose: Option<PoseName>,
+    /// For a `character`: an id of `movements` in `overview`, instead of a `pose`. Every picture
+    /// shows six moments of it, from left to right and from top to bottom.
+    pub movement: Option<String>,
     /// For 3D: level of detail to show, 0 is the finest. Default: 0.
     #[serde(default)]
     pub level: usize,

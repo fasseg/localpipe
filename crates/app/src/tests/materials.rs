@@ -201,7 +201,11 @@ fn from_words_to_a_material_in_a_game_engine() {
     let sent = commands(ui.click("Export for Godot"));
     let folder = PathBuf::from("/home/me/game");
     let profile = ExportProfile::Godot;
-    assert_eq!(sent, [Command::Export { job: material, profile, folder, replace: false }]);
+    let movements = Vec::new();
+    assert_eq!(
+        sent,
+        [Command::Export { job: material, profile, folder, movements, replace: false }]
+    );
     let result = Export::Done { folder: "/home/me/game/a".into(), files: vec!["b".into()] };
     ui.event(Event::Exported { job: material, profile, result });
     assert!(matches!(ui.state.export_state(), Some(ExportState::Done { .. })));

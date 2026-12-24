@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use lp_core::{ProjectPaths, Settings};
+use lp_core::training::STAGES_FOLDER;
+use lp_core::{AddonKind, ProjectPaths, Settings};
 use tokio::net::TcpListener;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
@@ -17,6 +18,8 @@ use crate::Options;
 use crate::client::Client;
 use crate::process::{self, Log, ProcessRecord};
 
+/// The folder of our own nodes, see `python/nodes`.
+const NODES: &str = "localpipe_nodes";
 const MAX_CRASHES: usize = 3;
 const HEALTH_CHECK: Duration = Duration::from_millis(200);
 
@@ -154,6 +157,9 @@ fn engine_arguments(settings: &Settings) -> Vec<String> {
     [
         "--disable-auto-launch",
         "--disable-all-custom-nodes",
+        // Except our own ones, see `prepare_base`.
+        "--whitelist-custom-nodes",
+        NODES,
         "--offline",
         // Otherwise repeating a finished job returns no files, because we have moved them away.
         "--force-output-rerun",
@@ -188,15 +194,25 @@ fn prepare_base(paths: &ProjectPaths) -> io::Result<()> {
     for folder in ["input", "output", "temp", "user", "custom_nodes"] {
         std::fs::create_dir_all(base.join(folder))?;
     }
-    let link = base.join("models");
-    if !link.exists() {
-        // A link to a project folder that has been moved exists but leads nowhere.
-        if link.is_symlink() {
-            std::fs::remove_file(&link)?;
-        }
-        std::os::unix::fs::symlink(paths.models(), link)?;
+    let loras = paths.models().join(AddonKind::Lora.folder());
+    std::fs::create_dir_all(&loras)?;
+    std::fs::create_dir_all(paths.trainings())?;
+    link(&paths.models(), &base.join("models"))?;
+    link(&paths.nodes().join(NODES), &base.join("custom_nodes").join(NODES))?;
+    // Lets the engine load stages of a training for the test pictures.
+    link(&paths.trainings(), &loras.join(STAGES_FOLDER))
+}
+
+/// Makes `link` lead to `target`. Something else with that name stays, unless it is a link.
+fn link(target: &Path, link: &Path) -> io::Result<()> {
+    // It may lead to a project folder that has been moved, or to another version of the app.
+    if link.is_symlink() && std::fs::read_link(link)? != target {
+        std::fs::remove_file(link)?;
     }
-    Ok(())
+    if link.symlink_metadata().is_ok() {
+        return Ok(());
+    }
+    std::os::unix::fs::symlink(target, link)
 }
 
 fn main_script(paths: &ProjectPaths) -> PathBuf {

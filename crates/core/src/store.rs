@@ -4,7 +4,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::asset::TOOL_JOBS;
-use crate::{Addon, AddonKind, Error, Job, JobError, JobId, JobSpec, JobStatus, Result, Settings};
+use crate::training::is_run;
+use crate::{
+    Addon, AddonKind, Error, Job, JobError, JobId, JobSpec, JobStatus, Result, Settings, Training,
+    TrainingId,
+};
 
 /// Applied in order. Never edit an entry that has shipped; append a new one.
 const MIGRATIONS: &[&str] = &[
@@ -42,6 +46,12 @@ const MIGRATIONS: &[&str] = &[
         jobs       TEXT    NOT NULL,
         created_at INTEGER NOT NULL
     ) STRICT, WITHOUT ROWID;
+",
+    "
+    CREATE TABLE training (
+        id    INTEGER PRIMARY KEY AUTOINCREMENT,
+        value TEXT NOT NULL
+    ) STRICT;
 ",
 ];
 
@@ -241,7 +251,8 @@ impl Store {
         if !job.status.is_finished() {
             return Ok(Dismissed::StillActive);
         }
-        if job.status == JobStatus::Succeeded {
+        // A run that was stopped is paused. It stays with its training.
+        if job.status == JobStatus::Succeeded || is_run(&job) {
             self.db.execute("UPDATE job SET in_queue = 0 WHERE id = ?1", [id])?;
             return Ok(Dismissed::Kept(Job { in_queue: false, ..job }));
         }
@@ -295,6 +306,43 @@ impl Store {
             "DELETE FROM addon WHERE kind = ?1 AND file = ?2",
             params![kind.folder(), file],
         )?;
+        Ok(())
+    }
+
+    /// Newest first. One that cannot be read is left out, but stays in the database.
+    pub fn trainings(&self) -> Result<Vec<Training>> {
+        let mut statement = self.db.prepare("SELECT id, value FROM training ORDER BY id DESC")?;
+        let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+        let rows: Vec<(TrainingId, String)> = rows.collect::<rusqlite::Result<_>>()?;
+        let read = |(id, text): &(TrainingId, String)| {
+            serde_json::from_str(text)
+                .ok()
+                .map(|training: Training| Training { id: *id, ..training })
+        };
+        Ok(rows.iter().filter_map(read).collect())
+    }
+
+    /// Adds a training with the id 0 and replaces any other. Returns its id, or `None` if it was
+    /// deleted.
+    pub fn save_training(&self, training: &Training) -> Result<Option<TrainingId>> {
+        let value = serde_json::to_string(training)?;
+        if training.id == 0 {
+            self.db.execute("INSERT INTO training (value) VALUES (?1)", [value])?;
+            return Ok(Some(self.db.last_insert_rowid()));
+        }
+        let sql = "UPDATE training SET value = ?2 WHERE id = ?1";
+        let changed = self.db.execute(sql, params![training.id, value])?;
+        Ok((changed > 0).then_some(training.id))
+    }
+
+    /// Whether it exists, even if it cannot be read.
+    pub fn has_training(&self, id: TrainingId) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM training WHERE id = ?1)";
+        Ok(self.db.query_row(sql, [id], |r| r.get(0))?)
+    }
+
+    pub fn delete_training(&self, id: TrainingId) -> Result<()> {
+        self.db.execute("DELETE FROM training WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -363,6 +411,7 @@ fn now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::training::TRAIN;
     use crate::{ErrorKind, LoraUse, ParamValue};
 
     fn spec(title: &str) -> JobSpec {
@@ -380,6 +429,7 @@ mod tests {
             written_prompt: None,
             preset: None,
             agent: None,
+            training: None,
         }
     }
 
@@ -398,6 +448,28 @@ mod tests {
         let done = store.succeed(queued.id, &["images/1.png".into()]).unwrap();
         assert_eq!(done.outputs, [PathBuf::from("images/1.png")]);
         assert!(done.finished_at.is_some());
+    }
+
+    #[test]
+    fn trainings_keep_their_number_and_a_paused_run_stays() {
+        let store = Store::in_memory().unwrap();
+        let new = Training::new("Jaxel".into());
+        let first = store.save_training(&new).unwrap().unwrap();
+        store.delete_training(first).unwrap();
+        let second = store.save_training(&new).unwrap().unwrap();
+        assert!(second > first, "a number is never used again, because folders have it");
+        let gone = Training { id: first, ..new.clone() };
+        assert_eq!(store.save_training(&gone).unwrap(), None);
+        let changed = Training { id: second, trigger: "jaxel".into(), ..new };
+        assert_eq!(store.save_training(&changed).unwrap(), Some(second));
+        assert_eq!(store.trainings().unwrap(), [changed]);
+
+        let run = JobSpec { workflow: TRAIN.into(), training: Some(second), ..spec("run") };
+        let run = store.enqueue(&run).unwrap().id;
+        store.cancel(run).unwrap();
+        let Dismissed::Kept(job) = store.dismiss(run).unwrap() else { panic!() };
+        assert!(!job.in_queue);
+        assert!(store.retry(run, false).unwrap().in_queue);
     }
 
     #[test]

@@ -228,6 +228,7 @@ impl Texture {
                 written_prompt: Some(words.clone()),
                 preset: Some(self.kind.id().into()),
                 agent: None,
+                training: None,
             }
         };
         (0..self.images).map(spec).collect()

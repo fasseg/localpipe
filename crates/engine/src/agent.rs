@@ -36,7 +36,8 @@ pub struct Library(Arc<Shared>);
 struct Shared {
     paths: ProjectPaths,
     options: Options,
-    start: Arc<dyn Fn(BackendLink) -> Backend + Send + Sync>,
+    /// None if this program never opens the library.
+    start: Option<Arc<dyn Fn(BackendLink) -> Backend + Send + Sync>>,
     state: Mutex<State>,
 }
 
@@ -68,6 +69,11 @@ impl Library {
         })
     }
 
+    /// Only asks others, and never opens the library. For the program that has it open already.
+    pub fn guest(paths: ProjectPaths, options: Options) -> Self {
+        Self(Arc::new(Shared { paths, options, start: None, state: Mutex::default() }))
+    }
+
     /// Runs `start` instead of the real backend whenever this program has the library open. Lock
     /// and socket are the real ones.
     pub fn with_backend<F>(
@@ -79,7 +85,7 @@ impl Library {
         F: Future<Output = ()> + Send + 'static,
     {
         let start = Arc::new(move |link| Box::pin(start(link)) as Backend);
-        Self(Arc::new(Shared { paths, options, start, state: Mutex::default() }))
+        Self(Arc::new(Shared { paths, options, start: Some(start), state: Mutex::default() }))
     }
 
     /// The error is a sentence for the user. A question that the host refuses is an error too, so
@@ -163,6 +169,7 @@ impl Shared {
 
     /// Opens the library. None if somebody else has it or is about to take it.
     fn open(&self) -> Result<Option<Hosting>, String> {
+        let Some(start) = self.start.clone() else { return Ok(None) };
         let Some(_turn) = Lock::turn(&self.paths)? else { return Ok(None) };
         let Some(lock) = Lock::library(&self.paths)? else { return Ok(None) };
         // Without it, the app could not ask for the library.
@@ -184,7 +191,6 @@ impl Shared {
             stop: stopped,
             idle_limit: self.options.agents_idle,
         };
-        let start = self.start.clone();
         let task = tokio::spawn(host.run(vec![], move |link| start(link)));
         Ok(Some(Hosting { questions, stop, task }))
     }

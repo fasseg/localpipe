@@ -184,6 +184,7 @@ async fn an_agent_can_export_without_changing_what_the_user_has_chosen() {
         job,
         profile: ExportProfile::Unity,
         folder: folder.into(),
+        movements: Vec::new(),
         replace,
     };
     let result = finished(&agent, id).await;
@@ -417,6 +418,23 @@ async fn jobs_are_not_added_twice_if_the_answer_is_lost() {
     agent.close().await;
 }
 
+/// The app itself listens for agents on other computers.
+#[tokio::test]
+async fn a_guest_asks_the_app_but_never_opens_the_library() {
+    let project = Project::new();
+    let options = Options { answer_limit: Duration::from_millis(300), ..fast_options() };
+    let guest = Library::guest(project.paths.clone(), options);
+    assert!(guest.ask(Ask::Overview).await.is_err());
+    assert!(is_free(&project) && !project.paths.database_file().exists());
+
+    let app = Backend::ready(&project).await;
+    let id = submit(&guest, &["a"]).await[0];
+    assert_eq!(finished(&guest, id).await.status, JobStatus::Succeeded);
+    app.shutdown().await;
+    assert!(guest.ask(Ask::Overview).await.is_err());
+    assert!(is_free(&project));
+}
+
 #[tokio::test]
 async fn agents_can_be_switched_off() {
     let project = Project::new();
@@ -583,6 +601,7 @@ async fn a_simulated_backend_can_be_used() {
                 vram: None,
                 addons: vec![],
                 hosts: vec![],
+                trainings: vec![],
                 tools: false,
             };
             link.events.send(Event::Snapshot(Box::new(snapshot))).unwrap();

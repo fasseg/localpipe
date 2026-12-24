@@ -51,6 +51,7 @@ pub fn step(
         written_prompt,
         preset,
         agent: None,
+        training: None,
     }
 }
 
@@ -69,8 +70,12 @@ pub struct Made<'a> {
 }
 
 impl<'a> Made<'a> {
-    /// `None` for jobs that do not make images.
+    /// `None` for jobs that do not make images for the user. Test pictures of a training belong
+    /// only to their training.
     pub fn of(job: &'a Job) -> Option<Self> {
+        if job.spec.training.is_some() {
+            return None;
+        }
         let (engine, task) = parse(&job.spec.workflow)?;
         Some(Self { job, engine, task })
     }
@@ -184,7 +189,11 @@ impl What {
     }
 }
 
+/// `None` also for everything that belongs to a training.
 pub fn what(job: &Job) -> Option<What> {
+    if job.spec.training.is_some() {
+        return None;
+    }
     match job.spec.workflow.as_str() {
         "cut_out" => Some(What::CutOut),
         "image_to_3d" | "image_to_3d_draft" | "image_to_3d_pixal" | "image_to_3d_pixal_draft" => {
@@ -211,5 +220,5 @@ pub fn is_kept(job: &Job) -> bool {
 pub fn is_result(job: &Job) -> bool {
     job.status == JobStatus::Succeeded
         && !job.outputs.is_empty()
-        && parse(&job.spec.workflow).is_some()
+        && what(job) == Some(What::Picture)
 }

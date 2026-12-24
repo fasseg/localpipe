@@ -11,14 +11,14 @@ use lp_core::api::EngineState;
 use lucide_icons::Icon;
 
 use super::{MENU_START, button_id, choose, download, line, menu, upright_line};
-use crate::state::create::{Blocked, Known, MAX_IMAGES, Message as Edit, SHAPES};
+use crate::state::create::{Blocked, Create, Known, MAX_IMAGES, Message as Edit, SHAPES};
 use crate::state::workflow::Use;
 use crate::state::{Menu, Message, State};
 use crate::theme::{self, color, size, space};
 use crate::widgets::focus::Focus;
 use crate::widgets::{
-    Kind, action, body, caption, disclosure, entry, field, gap, icon, icon_button, label, scroll,
-    tile, tip_above,
+    Kind, action, body, caption, disclosure, elide, entry, field, gap, icon, icon_button, label,
+    scroll, tile, tip_above,
 };
 
 mod advanced;
@@ -79,7 +79,7 @@ fn form(state: &State, fit: Fit) -> Element<'_, Message> {
     ]
     .spacing(fit.pick(space::L + space::XS, 10.0));
     let fields = container(fields).padding([fit.pick(space::L, space::M), space::L]);
-    column![scroll(fields).height(Fill), line(), footer(state, fit)].into()
+    column![scroll(fields).height(Fill), extras(state), line(), footer(state, fit)].into()
 }
 
 pub fn section<'a>(
@@ -120,7 +120,7 @@ fn prompt(state: &State, fit: Fit) -> Element<'_, Message> {
         .style(theme::editor);
     let presets = (!state.presets.is_empty()).then(|| presets(state));
     let header = row![label("Prompt"), gap(), presets].align_y(Alignment::Center);
-    let full = form.preset.is_some().then(|| full_text(state));
+    let full = form.preset.is_some().then(|| full_text(state, form, Message::Create));
     column![header, editor, full].spacing(space::XS + 2.0).into()
 }
 
@@ -151,9 +151,12 @@ fn presets(state: &State) -> Element<'_, Message> {
 }
 
 /// What the preset turns the prompt into.
-fn full_text(state: &State) -> Element<'_, Message> {
-    let form = &state.create;
-    let toggle = Message::Create(Edit::ToggleFullText);
+pub fn full_text<'a>(
+    state: &'a State,
+    form: &'a Create,
+    message: fn(Edit) -> Message,
+) -> Element<'a, Message> {
+    let toggle = message(Edit::ToggleFullText);
     let known: Known<'_> = state.known();
     let text = form.full_text.then(|| {
         let written = if form.prompt_text().is_empty() { "…" } else { &form.prompt_text() };
@@ -262,6 +265,23 @@ fn seed(state: &State, fit: Fit) -> Element<'_, Message> {
     };
     let note = (!fit.compact).then(|| caption(note));
     column![controls, note].spacing(space::XS + 2.0).into()
+}
+
+/// Everything besides the prompt that the next image is made with, if there is anything.
+fn extras(state: &State) -> Option<Element<'_, Message>> {
+    let extras = state.create.extras(state.known());
+    if extras.is_empty() {
+        return None;
+    }
+    let text = format!("Also used: {}", extras.join(", "));
+    let clear = action(Kind::Ghost, "Clear", Some(Message::Create(Edit::OnlyPrompt))).height(28.0);
+    let content = row![
+        container(elide(text, size::CAPTION, color::TEXT_SOFT)).width(Fill),
+        tip_above(clear, "Use only the prompt for the next image"),
+    ];
+    let content = content.spacing(space::S).align_y(Alignment::Center);
+    let content = container(content).padding([space::XS, space::L]);
+    Some(column![line(), content].into())
 }
 
 /// The Generate button and, if it is disabled, the reason.

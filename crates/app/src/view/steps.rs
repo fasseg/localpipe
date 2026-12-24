@@ -141,6 +141,9 @@ pub fn waiting(state: &State) -> &'static str {
         EngineState::Stopped | EngineState::Failed { .. } | EngineState::NotInstalled => {
             "It waits until the engine is started"
         }
+        _ if state.running_training().is_some() => {
+            "It waits for a training. Pause that one in the queue to make this first"
+        }
         _ => "It waits for other jobs in the queue",
     }
 }

@@ -1,5 +1,8 @@
 //! The step with the skeleton for `screens.rs`. See `studio_screens.rs`.
 
+use std::time::{Duration, Instant};
+
+use lp_core::Movement;
 use lp_core::api::Progress;
 use lp_core::rig::{Joint, Pose};
 use lp_viewport::{Guess, JointEvent, Side};
@@ -28,7 +31,18 @@ fn finished() -> Ui {
 
 fn posing(pose: Pose) -> Ui {
     let mut ui = finished();
-    ui.edit(Edit::Pose(pose));
+    ui.edit(Edit::Act(pose.into()));
+    ui
+}
+
+fn moving(id: &str) -> Ui {
+    let mut ui = finished();
+    let movement = Movement::find(id).unwrap();
+    ui.edit(Edit::Acts(Some(&movement.group)));
+    ui.edit(Edit::Act(movement.into()));
+    let start = Instant::now();
+    ui.edit(Edit::Frame(start));
+    ui.edit(Edit::Frame(start + Duration::from_millis(400)));
     ui
 }
 
@@ -60,6 +74,9 @@ pub fn screens() -> Vec<(&'static str, Ui)> {
     let mut export = finished();
     export.edit(Edit::Next);
     export.send(Message::Export(export::Message::Folder("/home/me/games/castle".into())));
+    let mut still = finished();
+    still.edit(Edit::Next);
+    still.send(Message::Export(export::Message::Movements(false)));
     let mut library = finished();
     library.send(Message::Go(Page::Library));
     library.send(Message::Library(library::Message::Click(6)));
@@ -74,6 +91,9 @@ pub fn screens() -> Vec<(&'static str, Ui)> {
         ("3d-47-character", finished()),
         ("3d-48-pose", posing(Pose::Squat)),
         ("3d-49-character-export", export),
+        ("3d-4c-movement", moving("run")),
+        ("3d-4d-movement-not-exported", moving("punch")),
+        ("3d-4e-character-without-movements", still),
         ("3d-4a-library-character", library),
         ("3d-4b-no-volume", flat),
     ]

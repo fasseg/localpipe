@@ -1,5 +1,5 @@
 """Reads a prepared model and writes it with a skeleton, without Blender in between: every number
-of the surface and every byte of the pictures stays as it is."""
+of the surface and every byte of the pictures stays as it is. Reads and adds animations, too."""
 import copy
 import json
 import re
@@ -165,13 +165,91 @@ def write(path, model, name, bones, bound):
         "bufferViews": file.views,
         "buffers": [{"byteLength": len(file.data)}],
     }
+    _save(path, document, file.data)
+
+
+def _save(path, document, data):
     text = json.dumps(document, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     path.write_bytes(
-        struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(file.data))
+        struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(data))
         + struct.pack("<I4s", len(text), b"JSON") + text
-        + struct.pack("<I4s", len(file.data), b"BIN\0") + bytes(file.data)
+        + struct.pack("<I4s", len(data), b"BIN\0") + bytes(data)
     )
+
+
+def read_animations(path, names):
+    """The bones as in `read_bones`, and the animations with these names, each as the values of its
+    channels by bone and kind. Every channel has a value for every frame, whole numbers as they are."""
+    document, data = _parts(path.read_bytes())
+    nodes, animations = document["nodes"], {}
+    for animation in document["animations"]:
+        if animation["name"] in names:
+            animations[animation["name"]] = {
+                (nodes[channel["target"]["node"]]["name"], channel["target"]["path"]):
+                    _accessor(document, data, animation["samplers"][channel["sampler"]]["output"])
+                for channel in animation["channels"]
+            }
+    return _bones(document), animations
+
+
+def read_bones(path):
+    """Where every bone begins at rest and how it is turned (3 x 3), both in the space of the model, by name."""
+    return _bones(_parts(path.read_bytes())[0])
+
+
+def _bones(document):
+    nodes, bones = document["nodes"], {}
+
+    def visit(index, place, turn):
+        node = nodes[index]
+        # Blender writes a size of 1.0000001 here and there.
+        if "matrix" in node or not np.allclose(node.get("scale", 1), 1, atol=1e-4):
+            raise ValueError(f"{node['name']} has a size")
+        place = place + turn @ np.array(node.get("translation", (0, 0, 0)), float)
+        turn = turn @ turns(np.array([node.get("rotation", (0, 0, 0, 1))], float))[0]
+        if index in joints:
+            bones[node["name"]] = place, turn
+        for child in node.get("children", []):
+            visit(child, place, turn)
+
+    joints = document["skins"][0]["joints"]
+    for index in document["scenes"][0]["nodes"]:
+        visit(index, np.zeros(3), np.eye(3))
+    return bones
+
+
+def turns(quaternions):
+    """Rotation matrices from rows of x, y, z, w, which may have any length."""
+    x, y, z, w = (quaternions / np.linalg.norm(quaternions, axis=1, keepdims=True)).T
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ]).transpose(2, 0, 1)
+
+
+def add_animations(path, animations):
+    """Adds animations to a finished file with a skeleton. Each has a name, the seconds at which its
+    frames are shown, and channels: the name of a bone, "translation" or "rotation", and a row per frame."""
+    document, data = _parts(path.read_bytes())
+    file = _File(data, document["bufferViews"], document["accessors"])
+    joints = {document["nodes"][index]["name"]: index for index in document["skins"][0]["joints"]}
+    shared = {}  # animations of the same length have the same times
+    document["animations"] = []
+    for name, times, channels in animations:
+        if len(times) not in shared:
+            shared[len(times)] = file.accessor(times[:, None], {"componentType": 5126, "type": "SCALAR"}, bounds=True)
+        samplers, targets = [], []
+        for bone, kind, values in channels:
+            described = {"componentType": 5126, "type": "VEC3"}
+            if kind == "rotation":  # 16 bits are exact to a hundredth of a degree
+                values, described = np.rint(values * 32767), {"componentType": 5122, "type": "VEC4", "normalized": True}
+            targets.append({"sampler": len(samplers), "target": {"node": joints[bone], "path": kind}})
+            samplers.append({"input": shared[len(times)], "output": file.accessor(values, described)})
+        document["animations"].append({"name": name, "channels": targets, "samplers": samplers})
+    document |= {"bufferViews": file.views, "accessors": file.accessors, "buffers": [{"byteLength": len(file.data)}]}
+    _save(path, document, file.data)
 
 
 def _bone_nodes(bones):
@@ -211,10 +289,10 @@ def _smallest(corners):
 class _File:
     """The binary part of a GLB while it grows."""
 
-    def __init__(self):
-        self.data = bytearray()
-        self.views = []
-        self.accessors = []
+    def __init__(self, data=b"", views=(), accessors=()):
+        self.data = bytearray(data)
+        self.views = list(views)
+        self.accessors = list(accessors)
 
     def view(self, content, purpose=None):
         self.data += b"\0" * (-len(self.data) % 4)

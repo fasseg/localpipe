@@ -8,11 +8,12 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, ImageReader, Rgb, RgbImage, RgbaImage};
 use lp_core::material::output;
-use lp_core::rig::Pose;
-use lp_core::{Job, ProjectPaths};
+use lp_core::movement::Act;
+use lp_core::{Job, Movement, ProjectPaths};
 use lp_viewport::{Camera, Model, Shading, View};
 
 use super::answer::{Answer, Entry, Shown};
+use super::objects::movement;
 use super::params;
 use super::shop::{Shop, Told, slowly};
 use crate::effects;
@@ -31,8 +32,8 @@ const MOST_SIDES: usize = 6;
 const QUALITY: u8 = 88;
 /// Behind drawings, so that dark and light things can be seen.
 const PLAIN: u32 = 205;
-/// Seconds into a walk at which the legs are apart.
-const STEP: f32 = 0.3;
+/// Of one of the six moments of a movement.
+const MOMENT: u32 = LARGE / 3;
 const NO_DRIVER: &str = "3D models cannot be drawn here, because no graphics driver answers. \
                          Everything else works. Ask the user to look at it in localpipe.";
 
@@ -41,9 +42,13 @@ pub async fn show(shop: &Arc<Shop>, params: params::Look) -> Told<Answer> {
         return Err(format!("`sides` takes at most {MOST_SIDES} sides in one call."));
     }
     let job = shop.result(params.result).await?;
-    if params.pose.is_some() && what(&job) != Some(What::Rigged) {
-        return Err("Only a `character` can take a pose. `add_skeleton` makes one.".into());
+    if (params.pose.is_some() || params.movement.is_some()) && what(&job) != Some(What::Rigged) {
+        return Err("Only a `character` can take a pose or move. `add_skeleton` makes one.".into());
     }
+    if params.pose.is_some() && params.movement.is_some() {
+        return Err("Give a `pose` or a `movement`, not both.".into());
+    }
+    params.movement.as_deref().map(movement).transpose()?;
     let library = shop.paths.library();
     let entry = Entry::of(&job, &library).ok_or("There is nothing to see in this result.")?;
     let (entry, pictures) = slowly(move || {
@@ -103,23 +108,44 @@ fn sides(model: &Model, params: &params::Look, label: &str) -> Told<Vec<Shown>> 
     let usual = [params::View::Corner];
     let wanted = if params.sides.is_empty() { &usual } else { params.sides.as_slice() };
     let size = if wanted.len() > 1 { SMALL_DRAWING } else { DRAWING };
-    let pose = params.pose.map_or(Pose::Rest, |pose| pose.value());
+    let pose = params.pose.map(|pose| pose.value().into());
+    let movement = params.movement.as_deref().map(movement).transpose()?;
+    let act = movement.map(Act::from).or(pose).unwrap_or_default();
     let view = View {
         shading: if params.grey { Shading::Clay } else { Shading::Lit },
         level: params.level,
         collision: params.collision,
-        pose,
-        time: STEP,
+        act,
         ..View::default()
     };
+    let longest = if wanted.len() > 1 { DRAWING } else { LARGE };
     let camera =
-        if pose == Pose::Rest { Camera::default() } else { Camera::default().fitted_for_poses() };
+        if act.is_rest() { Camera::default() } else { Camera::default().fitted_for_poses() };
     let draw = |side: &params::View| {
-        let drawing = draw(model, camera.looking_from(side.value()), view, size)?;
+        let camera = camera.looking_from(side.value());
         let from = format!("{side:?}").to_lowercase();
+        if let Some(movement) = movement {
+            let drawing =
+                moments(movement, |time| draw(model, camera, View { time, ..view }, MOMENT))?;
+            return shown(&format!("The movement, seen from: {from}"), drawing, longest);
+        }
+        let drawing = draw(model, camera, view, size)?;
         shown(&format!("{label}, seen from: {from}"), drawing, size)
     };
     wanted.iter().map(draw).collect()
+}
+
+/// Six moments of a movement in one picture, from its beginning to its end.
+fn moments(movement: &Movement, draw: impl Fn(f32) -> Told<DynamicImage>) -> Told<DynamicImage> {
+    let mut all = RgbImage::new(3 * MOMENT, 2 * MOMENT);
+    // A loop ends where it begins, so its last moment would be the first one again.
+    let steps = if movement.loops { 6.0 } else { 5.0 };
+    for index in 0..6 {
+        let drawing = draw(movement.seconds * index as f32 / steps)?.into_rgb8();
+        let (x, y) = (index % 3 * MOMENT, index / 3 * MOMENT);
+        imageops::replace(&mut all, &drawing, x.into(), y.into());
+    }
+    Ok(all.into())
 }
 
 fn draw(model: &Model, camera: Camera, view: View, size: u32) -> Told<DynamicImage> {

@@ -7,9 +7,10 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use lp_core::ExportProfile;
 use lp_core::api::UiLink;
+use lp_core::movement::USUAL;
 use lp_core::rig::{Joint, Pose};
+use lp_core::{ExportProfile, Movement};
 use lp_viewport::{Body, JointEvent, View};
 
 use super::*;
@@ -418,8 +419,14 @@ fn live_words_to_exported_character() {
     let (model, _) = live.ui.state.stage_model().expect("the character is on the stage");
     assert!(model.has_skeleton() && model.levels().len() > 1, "{:?}", model.levels());
     for pose in Pose::ALL {
-        live.send(Message::Studio(Step3d::Pose(pose)));
+        live.send(Message::Studio(Step3d::Act(pose.into())));
         live.screenshot(&format!("live-character-{pose:?}").to_lowercase());
+    }
+    for id in USUAL {
+        let movement = Movement::find(id).unwrap();
+        live.send(Message::Studio(Step3d::Acts(Some(&movement.group))));
+        live.send(Message::Studio(Step3d::Act(movement.into())));
+        live.screenshot(&format!("live-character-{id}"));
     }
     live.send(next());
     live.export_everywhere("character", next());

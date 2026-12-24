@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, bail};
+use lp_core::training::{DESCRIBE, TRAIN};
 use lp_core::{Family, material};
 
 /// The model that makes the image.
@@ -146,9 +147,12 @@ impl Templates {
         self.0.get(workflow).map_or(&[], Vec::as_slice)
     }
 
-    /// Whether anything needs this model. Spare ones for unusual graphics cards are not needed.
+    /// Whether agents need this model for anything. They cannot train, and spare ones for unusual
+    /// graphics cards are not needed.
     pub fn need(&self, model: &str) -> bool {
-        self.0.values().flatten().any(|id| id == model)
+        let is_for_training = |workflow: &str| [TRAIN, DESCRIBE].contains(&workflow);
+        let useful = self.0.iter().filter(|(workflow, _)| !is_for_training(workflow));
+        useful.flat_map(|(_, models)| models).any(|id| id == model)
     }
 
     #[cfg(test)]

@@ -2,17 +2,21 @@
 
 use iced::widget::{column, container, row, toggler};
 use iced::{Alignment, Element, Fill};
+use lp_core::Movement;
+use lp_core::movement::Act;
 use lp_core::rig::{Joint, Pose};
 use lp_viewport::Side;
 use lucide_icons::Icon;
 
 use super::{Edit, edit, setting};
 use crate::state::studio::skeleton::{Bend, Message as Change};
-use crate::state::{Message, State};
+use crate::state::{Message, State, export};
 use crate::theme::{self, color, space};
 use crate::view::create::Fit;
 use crate::widgets::focus::Focus;
-use crate::widgets::{Kind, action, body, caption, gap, label, note, segmented, soft};
+use crate::widgets::{
+    Kind, action, body, caption, gap, label, note, scroll, segmented, soft, tile,
+};
 
 fn change(message: Change) -> Message {
     edit(Edit::Skeleton(message))
@@ -115,9 +119,9 @@ fn joints(state: &State, fit: Fit) -> Element<'_, Message> {
 
 /// The stage shows the finished character, or another version of the object.
 fn finished(state: &State) -> Element<'_, Message> {
-    let text = if state.stage_pose().is_some() {
-        "Try the poses below the character. If something bends in the wrong place, move the joints \
-         and make the skeleton again."
+    let text = if state.stage_act().is_some() {
+        "Try the poses and movements below the character. If something bends in the wrong place, \
+         move the joints and make the skeleton again."
     } else {
         "A skeleton lets the character move. It is made from the version that is ready for games."
     };
@@ -148,24 +152,69 @@ fn bend(state: &State) -> Element<'_, Message> {
     setting("How it bends", None, content)
 }
 
-/// Below a character with a skeleton: the poses that it can take.
-pub fn poses(state: &State) -> Option<Element<'_, Message>> {
-    let current = state.stage_pose()?;
-    let poses = Pose::ALL.map(|pose| {
-        let name = match pose {
-            Pose::Rest => "As made",
-            Pose::ArmsDown => "Arms down",
-            Pose::ArmsUp => "Arms up",
-            Pose::Guard => "Guard",
-            Pose::Squat => "Squat",
-            Pose::Kick => "Kick",
-            Pose::Twist => "Twist",
-            Pose::Walk => "Walk",
-        };
-        let kind = if pose == current { Kind::On } else { Kind::Ghost };
-        action(kind, name, Some(edit(Edit::Pose(pose)))).height(32.0).into()
+/// Highest list of movements: three lines and a part of the fourth, which shows that there is more.
+const LIST: f32 = 122.0;
+
+/// Below a character with a skeleton: what it can do.
+pub fn acts(state: &State) -> Option<Element<'_, Message>> {
+    let current = state.stage_act()?;
+    let shown = state.studio.acts;
+    let kinds = [("Poses", None)].into_iter();
+    let kinds = kinds.chain(Movement::groups().map(|(name, _)| (name, Some(name))));
+    let kinds = kinds.map(|(name, kind)| {
+        let is_shown = kind == shown;
+        let name = label(name).color(if is_shown { color::TEXT } else { color::TEXT_SOFT });
+        let tab = tile(
+            container(name).padding([0.0, space::M]).center_y(Fill),
+            is_shown,
+            edit(Edit::Acts(kind)),
+        );
+        Focus::press(tab.height(28), Some(edit(Edit::Acts(kind)))).into()
     });
-    let poses = row(poses).spacing(space::XS).wrap().vertical_spacing(space::XS);
-    let bar = container(poses).padding([space::S, space::L]).width(Fill);
+    let button = |name: &'static str, act: Act, is_exported: bool| {
+        let kind = if act == current { Kind::On } else { Kind::Ghost };
+        let button = action(kind, name, Some(edit(Edit::Act(act)))).height(32.0);
+        if is_exported { button.icon(Icon::Check).into() } else { button.into() }
+    };
+    let exported = state.exports.movements();
+    let acts: Vec<Element<_>> = match Movement::groups().find(|(name, _)| Some(*name) == shown) {
+        Some((_, movements)) => {
+            let button = |m: &'static Movement| button(&m.name, m.into(), exported.contains(&m));
+            movements.iter().map(button).collect()
+        }
+        None => Pose::ALL.map(|pose| button(name(pose), pose.into(), false)).into(),
+    };
+    let acts = row(acts).spacing(space::XS).wrap().vertical_spacing(space::XS);
+
+    let switch = match current {
+        Act::Movement(movement) => {
+            let is_exported = exported.contains(&movement);
+            let change = Message::Export(export::Message::Movement(movement, !is_exported));
+            let pressed = change.clone();
+            let switch = toggler(is_exported).on_toggle(move |_| pressed.clone()).size(20);
+            let switch = Focus::press(switch.style(theme::toggler_style), Some(change));
+            let content = row![label("Export this movement"), switch.radius(10.0)];
+            let content = content.spacing(space::S).height(28).align_y(Alignment::Center);
+            Some(container(content).padding([0.0, space::M]).into())
+        }
+        Act::Pose(_) => None,
+    };
+    let kinds = row(kinds.chain(switch)).spacing(space::XS).wrap().vertical_spacing(space::XS);
+    // In a small window, a long list leaves room for the character.
+    let acts = container(scroll(acts)).max_height(LIST);
+    let bar = container(column![kinds, acts].spacing(space::S));
+    let bar = bar.padding([space::S, space::L]).width(Fill);
     Some(bar.style(theme::fill(color::WINDOW)).into())
+}
+
+fn name(pose: Pose) -> &'static str {
+    match pose {
+        Pose::Rest => "As made",
+        Pose::ArmsDown => "Arms down",
+        Pose::ArmsUp => "Arms up",
+        Pose::Guard => "Guard",
+        Pose::Squat => "Squat",
+        Pose::Kick => "Kick",
+        Pose::Twist => "Twist",
+    }
 }

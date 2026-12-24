@@ -177,15 +177,18 @@ pub fn with_details(addon: Addon, details: Details, header: Option<&Header>) -> 
     }
 }
 
-/// Copies a file of the user into the models folder. None if it was stopped.
+/// Copies a file of the user into the models folder, under its own name or another one. None if it
+/// was stopped.
 pub fn import(
     paths: &ProjectPaths,
     catalog: &Catalog,
     kind: AddonKind,
     source: &Path,
+    name: Option<&str>,
     stopped: &watch::Receiver<bool>,
 ) -> Result<Option<Addon>, String> {
-    let name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let own_name = || source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name = name.map_or_else(own_name, str::to_owned);
     let models = paths.models();
     let folder = models.join(kind.folder());
     let unusable =

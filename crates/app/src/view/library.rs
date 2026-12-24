@@ -277,10 +277,17 @@ fn selection(state: &State) -> Element<'_, Message> {
     let favourite = Some(Message::FavouriteSelected(favourite));
     let clear = Some(Message::Library(Change::ClearSelection));
     let all = Some(Message::Library(Change::SelectAll));
+    let usable = state.usable_for_training(selected);
+    let lora = (!usable.is_empty()).then(|| {
+        action(Kind::Secondary, "Use for a LoRA", Some(Message::UseForTraining(usable)))
+            .icon(Icon::GraduationCap)
+            .wide()
+    });
     let content = column![
         subtitle(format!("{} selected", items(selected.len()))),
         soft("Hold Ctrl or Shift while you click to select more."),
         action(Kind::Secondary, name, favourite).icon(Icon::Heart).wide(),
+        lora,
         action(Kind::Secondary, "Select all", all).icon(Icon::CheckCheck).wide(),
         action(Kind::Secondary, "Clear selection", clear).icon(Icon::X).wide(),
         action(Kind::Danger, "Delete", Some(Message::DeleteSelected)).icon(Icon::Trash2).wide(),

@@ -8,6 +8,7 @@ mod kit;
 mod object;
 pub mod shop;
 mod surface;
+pub mod training;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use lp_core::api::{
 };
 use lp_core::asset::is_tool_job;
 use lp_core::online::CATALOG_HOST;
+use lp_core::training::is_run;
 use lp_core::{
     Catalog, ErrorKind, Job, JobError, JobId, JobSpec, JobStatus, ParamValue, ProjectPaths,
     Settings,
@@ -43,6 +45,7 @@ pub use object::{Object, Part, cut_out};
 use shop::Shop;
 #[cfg(test)]
 pub use surface::texture;
+use training::Trainings;
 
 const TICK: Duration = Duration::from_millis(100);
 const BYTES_PER_SECOND: u64 = 600_000_000;
@@ -75,7 +78,7 @@ macro_rules! templates {
 }
 
 /// The program can run without its project folder in demo mode.
-const TEMPLATES: [(&str, &str); 27] = templates![
+const TEMPLATES: [(&str, &str); 29] = templates![
     "text_to_image",
     "text_to_image_qwen",
     "text_to_image_flux",
@@ -102,7 +105,9 @@ const TEMPLATES: [(&str, &str); 27] = templates![
     "photo_to_texture",
     "repair_texture",
     "texture_to_maps",
-    "texture_to_maps_2k"
+    "texture_to_maps_2k",
+    "train_lora",
+    "describe_pictures"
 ];
 
 /// A temporary project folder with the real catalogue and workflow templates.
@@ -188,11 +193,15 @@ pub struct Demo {
     problems: bool,
     settings: Settings,
     shop: Shop,
+    trainings: Trainings,
 }
 
 impl Demo {
     pub fn new(paths: ProjectPaths, catalog: Catalog, events: UnboundedSender<Event>) -> Self {
-        let demo = Self::empty(paths, catalog, events);
+        let mut demo = Self::empty(paths, catalog, events);
+        if let Err(error) = demo.add_example() {
+            tracing::warn!("the demo has no example of a training: {error:#}");
+        }
         demo.greet(false);
         demo
     }
@@ -217,6 +226,7 @@ impl Demo {
             problems: true,
             settings: Settings::default(),
             shop,
+            trainings: Trainings::default(),
         }
     }
 
@@ -224,12 +234,13 @@ impl Demo {
         self.send(Event::Snapshot(Box::new(Snapshot {
             engine: self.engine.clone(),
             setup: SetupState::Idle,
-            jobs: Vec::new(),
+            jobs: self.jobs.clone(),
             models: self.models.clone(),
             settings: self.settings.clone(),
             vram: None,
             addons: self.shop.addons.clone(),
             hosts: self.shop.hosts.clone(),
+            trainings: self.trainings.list.clone(),
             tools,
         })));
     }
@@ -307,11 +318,22 @@ impl Demo {
                 self.shop.apply(&self.settings);
                 self.send(Event::Settings(self.settings.clone()));
             }
-            Command::Export { job, profile, folder, replace } => {
-                self.export(job, profile, folder, replace);
+            Command::Export { job, profile, folder, movements, replace } => {
+                self.export(job, profile, folder, movements, replace);
             }
-            Command::ExportForAgent { job, profile, folder, replace, reply } => {
-                reply.send(Answer::Exported(self.write_export(job, profile, &folder, replace)));
+            Command::ExportForAgent { job, profile, folder, movements, replace, reply } => {
+                reply.send(Answer::Exported(
+                    self.write_export(job, profile, &folder, &movements, replace),
+                ));
+            }
+            Command::SaveTraining(training) => self.save_training(training),
+            Command::DeleteTraining(id) => self.delete_training(id),
+            Command::KeepStage { training, stage, preview } => {
+                self.keep_stage(training, stage, preview.as_deref());
+            }
+            Command::DeleteAddon { kind, file } => {
+                self.forget_kept(kind, &file);
+                self.shop.handle(Command::DeleteAddon { kind, file });
             }
             Command::Shutdown | Command::HandOver => {}
             other => self.shop.handle(other),
@@ -460,7 +482,8 @@ impl Demo {
             if !cleared(job) {
                 return true;
             }
-            let keep = job.status == JobStatus::Succeeded;
+            // A run that was stopped is paused.
+            let keep = job.status == JobStatus::Succeeded || is_run(job);
             job.in_queue = false;
             let event = if keep { Event::Job(job.clone()) } else { Event::JobRemoved(job.id) };
             let _ = self.events.send(event);
@@ -491,7 +514,8 @@ impl Demo {
         job.outputs = outputs;
         job.finished_at = Some(now());
         let job = job.clone();
-        self.send(Event::Job(job));
+        self.send(Event::Job(job.clone()));
+        self.training_job_ended(&job);
     }
 
     fn tick_job(&mut self) {
@@ -509,7 +533,7 @@ impl Demo {
                 let job = job.clone();
                 self.job_ticks = 0;
                 // Only pictures count, so that the problems below come up as planned.
-                self.runs += u32::from(!is_staged(&job));
+                self.runs += u32::from(!is_staged(&job) && job.spec.training.is_none());
                 self.send(Event::Job(job));
             }
             return;
@@ -521,6 +545,10 @@ impl Demo {
         let ticks = self.job_ticks;
         if is_staged(&job) {
             self.tick_asset(&job, ticks);
+            return;
+        }
+        if Self::is_training_work(&job) {
+            self.tick_training(&job, ticks);
             return;
         }
         let progress = |stage: &str, step, nodes| {
@@ -535,7 +563,7 @@ impl Demo {
         }
         // Each problem is shown once, so that the rest can be tried in peace.
         let failure = match self.runs {
-            _ if !self.problems => None,
+            _ if !self.problems || job.spec.training.is_some() => None,
             3 if !job.spec.low_memory => Some(out_of_memory()),
             5 => Some(engine_crash()),
             _ => None,
@@ -561,10 +589,10 @@ impl Demo {
             progress("Generate image", Some((step, steps)), (7, 10));
             if self.settings.live_preview {
                 let noise = 1.0 - step as f32 / (steps + 1) as f32;
-                match encode(
-                    &art::draft(&job, seed, (width / 4, height / 4), noise),
-                    ImageFormat::Jpeg,
-                ) {
+                let draft = self
+                    .paint_test(&job, width / 4)
+                    .unwrap_or_else(|| art::draft(&job, seed, (width / 4, height / 4), noise));
+                match encode(&draft, ImageFormat::Jpeg) {
                     Ok(image) => self.send(Event::Preview { job: job.id, image: image.into() }),
                     Err(error) => tracing::warn!("demo preview: {error}"),
                 }
@@ -592,7 +620,10 @@ impl Demo {
     fn save(&self, job: &Job) -> anyhow::Result<Vec<PathBuf>> {
         let library = self.paths.library();
         std::fs::create_dir_all(library.join("images"))?;
-        let painting = art::paint(job, &library)?;
+        let painting = match self.paint_test(job, training::number(job, "width")) {
+            Some(image) => art::Painting { image, guide: None },
+            None => art::paint(job, &library)?,
+        };
         let save = |image: &RgbImage, name: &str| -> anyhow::Result<PathBuf> {
             let output = PathBuf::from(format!("images/{}-{}-{name}.png", job.id, self.runs));
             std::fs::write(library.join(&output), encode(image, ImageFormat::Png)?)?;

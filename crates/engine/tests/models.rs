@@ -293,7 +293,13 @@ async fn export(
     folder: &Path,
     replace: bool,
 ) -> Export {
-    backend.send(Command::Export { job, profile, folder: folder.into(), replace });
+    backend.send(Command::Export {
+        job,
+        profile,
+        folder: folder.into(),
+        movements: Vec::new(),
+        replace,
+    });
     backend
         .wait(|e| match e {
             Event::Exported { job: of, profile: with, result }
@@ -410,6 +416,33 @@ async fn a_character_gets_a_skeleton_and_is_exported_with_it() {
         assert_eq!(content.contains("softness"), job == id, "{content}");
     }
 
+    // With movements, which are remembered for the next character. Other things have none.
+    let moving = |job, movements: &[&str]| Command::Export {
+        job,
+        profile: godot,
+        folder: games.path().into(),
+        movements: movements.iter().map(|id| (*id).to_owned()).collect(),
+        replace: true,
+    };
+    for (job, movements) in [(id, ["dance", "punch"].as_slice()), (ready, &["walk"]), (id, &["x"])]
+    {
+        backend.send(moving(job, movements));
+        let result = backend
+            .wait(|e| match e {
+                Event::Exported { result, .. } => Some(result.clone()),
+                _ => None,
+            })
+            .await;
+        if movements == ["x"] {
+            assert_eq!(sentence(result), "There is no movement called \"x\".");
+            continue;
+        }
+        let Export::Done { files, .. } = result else { panic!("{result:?}") };
+        let content = std::fs::read_to_string(&files[0]).unwrap();
+        assert_eq!(content.contains("movements.glb"), job == id, "{content}");
+        assert_eq!(content.contains(r#""id":"dance","loops":true"#), job == id, "{content}");
+    }
+
     let failed = backend.enqueue_spec(skeleton(&model, "fail")).await;
     assert_eq!(backend.finished(failed).await.status, JobStatus::Failed);
     let message = sentence(export(&mut backend, failed, godot, games.path(), false).await);
@@ -470,7 +503,13 @@ async fn closing_the_app_ends_an_export() {
     let mut backend = Backend::start(&project);
     let id = prepared(&mut backend, "export_slow").await;
     let (profile, folder) = (ExportProfile::Unity, games.path().to_owned());
-    backend.send(Command::Export { job: id, profile, folder, replace: false });
+    backend.send(Command::Export {
+        job: id,
+        profile,
+        folder,
+        movements: Vec::new(),
+        replace: false,
+    });
     let request = project.paths.tools_base().join("export/request.json");
     while !request.exists() {
         tokio::time::sleep(Duration::from_millis(5)).await;

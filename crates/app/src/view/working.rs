@@ -3,6 +3,7 @@
 use iced::widget::{column, row};
 use iced::{Alignment, Element, Fill};
 use lp_core::api::{Command, Progress};
+use lp_core::training::{DESCRIBE, TRAIN};
 use lp_core::{ErrorKind, Job};
 use lucide_icons::Icon;
 
@@ -44,7 +45,9 @@ pub fn view<'a>(state: &'a State, job: &'a Job, cancel: Message) -> Element<'a, 
 
 /// The way out if the graphics memory was not enough: what the button says and does.
 pub fn needs_less_memory(job: &Job) -> Option<(&'static str, Message)> {
-    if job.error.as_ref()?.kind != ErrorKind::OutOfMemory {
+    // A training and its descriptions have only one way to work.
+    let has_no_other = matches!(job.spec.workflow.as_str(), TRAIN | DESCRIBE);
+    if job.error.as_ref()?.kind != ErrorKind::OutOfMemory || has_no_other {
         return None;
     }
     let less = || Message::Send(Command::Retry { job: job.id, low_memory: true });

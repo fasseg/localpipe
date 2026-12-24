@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use lp_core::agent::{Answer, Ask, Seen};
 use lp_core::api::Export;
+use lp_core::asset::is_tool_job;
+use lp_core::training::is_run;
 use lp_core::{ErrorKind, ExportProfile, Job, JobId, JobSpec, JobStatus, ParamValue};
 use rmcp::model::{ProgressNotificationParam, ProgressToken};
 use rmcp::{Peer, RoleServer};
@@ -34,6 +36,10 @@ const PATIENCE: u32 = 15;
 /// The longest that a call may wait. Claude Code gives up a little later.
 const LONGEST: u64 = 110;
 const USUAL: u64 = 100;
+/// Looks at the jobs between two looks for a training of the user.
+const LOOKS: u32 = 8;
+const BEHIND_TRAINING: &str = "waiting, because the user is training a LoRA in localpipe, which \
+                               takes a while and which only the user can pause";
 
 /// The settings of a job.
 pub type Settings = BTreeMap<String, ParamValue>;
@@ -72,6 +78,8 @@ struct Progress {
     step: usize,
     name: &'static str,
     seen: Vec<Seen>,
+    /// The user trains a LoRA, so the jobs wait longer than usual.
+    behind_training: bool,
     results: Vec<Entry>,
     exported: Option<Files>,
     warnings: Vec<String>,
@@ -246,7 +254,9 @@ impl Progress {
         if !words.is_empty() {
             return Some(words.join(" · "));
         }
-        self.seen.iter().any(|seen| seen.job.status == JobStatus::Queued).then(|| "waiting".into())
+        let is_waiting = self.seen.iter().any(|seen| seen.job.status == JobStatus::Queued);
+        let why = if self.behind_training { BEHIND_TRAINING } else { "waiting" };
+        is_waiting.then(|| why.into())
     }
 
     fn ahead(&self) -> Option<usize> {
@@ -412,7 +422,7 @@ impl Maker {
 
     async fn watch(&self, places: &mut [Place]) -> Result<(), Stop> {
         let mut stopped = self.work.stopped.subscribe();
-        let mut failures = 0;
+        let (mut failures, mut looks) = (0, 0_u32);
         loop {
             let ids = places.iter().filter(|place| place.job.is_none()).map(|place| place.id);
             let ids: Vec<JobId> = ids.collect();
@@ -422,6 +432,10 @@ impl Maker {
             let pause = match self.shop.look(Ask::Look(ids)).await {
                 Ok(seen) => {
                     failures = 0;
+                    if looks.is_multiple_of(LOOKS) {
+                        self.look_for_training(&seen).await;
+                    }
+                    looks += 1;
                     self.compare(places, seen).await?;
                     PAUSE
                 }
@@ -440,6 +454,16 @@ impl Maker {
                 _ = stopped.wait_for(|stopped| *stopped) => return Err(cancelled()),
             }
         }
+    }
+
+    /// Finds out whether jobs that wait do so for a training.
+    async fn look_for_training(&self, seen: &[Seen]) {
+        let on_engine = seen.iter().filter(|seen| !is_tool_job(&seen.job.spec.workflow));
+        let ahead = on_engine.map(|seen| seen.ahead).max().unwrap_or(0);
+        let is_before = |other: &Seen| is_run(&other.job) && other.ahead < ahead;
+        let is_behind = ahead > 0
+            && self.shop.stock().await.is_ok_and(|stock| stock.active.iter().any(is_before));
+        self.work.change(|progress| progress.behind_training = is_behind);
     }
 
     async fn compare(&self, places: &mut [Place], seen: Vec<Seen>) -> Result<(), Stop> {
@@ -550,16 +574,18 @@ fn problem(job: &Job) -> String {
 pub struct Destination {
     pub profile: ExportProfile,
     pub folder: PathBuf,
+    /// Ids of what a character can do.
+    pub movements: Vec<String>,
     pub replace: bool,
 }
 
 impl Destination {
     pub async fn export(&self, shop: &Shop, job: JobId) -> Told<Files> {
-        let Self { profile, folder, replace } = self.clone();
+        let Self { profile, folder, movements, replace } = self.clone();
         std::fs::create_dir_all(&folder).map_err(|error| {
             format!("The folder {} could not be made: {error}. Choose another.", folder.display())
         })?;
-        match shop.ask(Ask::Export { job, profile, folder, replace }).await? {
+        match shop.ask(Ask::Export { job, profile, folder, movements, replace }).await? {
             Answer::Exported(Export::Done { folder, files }) => Ok(Files { folder, files }),
             Answer::Exported(Export::Exists(folder)) => Err(exists(&folder)),
             Answer::Exported(Export::Failed(problem)) => Err(problem),

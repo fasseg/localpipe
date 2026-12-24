@@ -4,7 +4,7 @@ use crate::{Error, Result};
 
 /// Every location the app uses. Everything lives inside the project folder, except in an installed
 /// app: there the program's own files belong to the system and the data to the user.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ProjectPaths {
     root: PathBuf,
     data: PathBuf,
@@ -75,6 +75,10 @@ impl ProjectPaths {
     pub fn workflows(&self) -> PathBuf {
         self.root.join("workflows")
     }
+    /// What characters can do, for exports. The app itself has it built in.
+    pub fn movements_file(&self) -> PathBuf {
+        self.root.join("movements/movements.glb")
+    }
     pub fn models(&self) -> PathBuf {
         self.data.join("models")
     }
@@ -86,6 +90,14 @@ impl ProjectPaths {
     pub fn inputs(&self) -> PathBuf {
         self.library().join("inputs")
     }
+    /// A folder for each training, with the stages of its runs.
+    pub fn trainings(&self) -> PathBuf {
+        self.library().join("trainings")
+    }
+    /// The nodes that localpipe adds to its engine.
+    pub fn nodes(&self) -> PathBuf {
+        self.root.join("python/nodes")
+    }
     pub fn database_file(&self) -> PathBuf {
         self.library().join("localpipe.db")
     }
@@ -96,6 +108,10 @@ impl ProjectPaths {
     /// API keys, readable only by the user. Not in the library, so that a backup of it is safe.
     pub fn keys_file(&self) -> PathBuf {
         self.runtime().join("keys.json")
+    }
+    /// The key that agents on other computers need, readable only by the user.
+    pub fn agents_key_file(&self) -> PathBuf {
+        self.runtime().join("agents.key")
     }
     pub fn setup_script(&self) -> PathBuf {
         self.root.join("scripts/setup.sh")
@@ -173,7 +189,8 @@ mod tests {
         for own in [paths.models(), paths.library(), paths.runtime(), paths.keys_file()] {
             assert!(own.starts_with("/data"), "{}", own.display());
         }
-        for part in [paths.workflows(), paths.tools(), paths.setup_script()] {
+        for part in [paths.workflows(), paths.tools(), paths.setup_script(), paths.movements_file()]
+        {
             assert!(part.starts_with("/usr/share/localpipe"), "{}", part.display());
         }
         let paths = ProjectPaths::new("/a");

@@ -163,6 +163,12 @@ pub fn screens() -> Vec<(&'static str, Ui)> {
 
     vec![
         ("3d-01-empty", studio(Vec::new())),
+        ("3d-01b-full-text", {
+            let words = |words| Edit::Words(words);
+            let character = Edit::Kind(prepare::Kind::Character);
+            let example = words(Words::Example("a woman"));
+            after(studio(Vec::new()), vec![character, example, words(Words::ToggleFullText)])
+        }),
         ("3d-02-from-picture", after(studio(Vec::new()), vec![Edit::From(From::Picture)])),
         ("3d-03-pictures-working", pictures(1)),
         ("3d-04-pictures-done", pictures(4)),

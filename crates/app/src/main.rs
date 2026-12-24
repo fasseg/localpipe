@@ -19,7 +19,6 @@ mod tests;
 
 use std::cell::RefCell;
 use std::ffi::OsString;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
@@ -33,13 +32,15 @@ use state::State;
 use state::workflow::Templates;
 
 const USAGE: &str = "Usage: localpipe [--demo]
-       localpipe mcp [--folder PATH]...
+       localpipe mcp [--folder PATH]... [--listen ADDRESS:PORT]
 
   --demo    Try the app with a simulated engine. Nothing is downloaded or installed.
   mcp       Let agents such as Claude Code make assets. They start this program themselves:
             claude mcp add --scope user localpipe -- localpipe mcp
   --folder  A folder that agents may read pictures from and export into. Can be given several
-            times. Without it, this is the project that the agent works on.";
+            times. Without it, this is the project that the agent works on.
+  --listen  Serve agents on other computers over the network, for example on 0.0.0.0:7420, until
+            it is stopped. They need a key, which is shown at the start.";
 
 fn main() -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env()
@@ -48,7 +49,7 @@ fn main() -> anyhow::Result<()> {
 
     let demo = match std::env::args().nth(1).as_deref() {
         None => false,
-        Some("mcp") => return mcp::run(&folders(std::env::args_os().skip(2))?),
+        Some("mcp") => return mcp::run(mcp_options(std::env::args_os().skip(2))?),
         Some("--demo") => true,
         Some("--help" | "-h") => {
             println!("{USAGE}");
@@ -76,16 +77,23 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// What follows `localpipe mcp`.
-fn folders(mut words: impl Iterator<Item = OsString>) -> anyhow::Result<Vec<PathBuf>> {
-    let mut folders = Vec::new();
+fn mcp_options(mut words: impl Iterator<Item = OsString>) -> anyhow::Result<mcp::Options> {
+    let mut options = mcp::Options::default();
     while let Some(word) = words.next() {
-        if word != "--folder" {
-            bail!("unknown option {}\n\n{USAGE}", word.display());
+        match word.to_str() {
+            Some("--folder") => {
+                let folder = words.next().context("--folder needs the path of a folder")?;
+                options.folders.push(folder.into());
+            }
+            Some("--listen") => {
+                let address = words.next().and_then(|word| word.to_str()?.parse().ok());
+                let help = "--listen needs an address and a port, for example 0.0.0.0:7420";
+                options.listen = Some(address.context(help)?);
+            }
+            _ => bail!("unknown option {}\n\n{USAGE}", word.display()),
         }
-        let folder = words.next().context("--folder needs the path of a folder")?;
-        folders.push(folder.into());
     }
-    Ok(folders)
+    Ok(options)
 }
 
 fn start(demo_paths: Option<ProjectPaths>) -> anyhow::Result<(App, Backend)> {
@@ -101,7 +109,7 @@ fn start(demo_paths: Option<ProjectPaths>) -> anyhow::Result<(App, Backend)> {
         Backend::spawn(move |link| lp_engine::run(paths, link))?
     };
     let (commands, inbox) = Inbox::split(link);
-    Ok((App::new(state, commands, inbox), backend))
+    Ok((App::new(state, commands, inbox).in_demo(demo), backend))
 }
 
 fn run(app: App, demo: bool) -> iced::Result {

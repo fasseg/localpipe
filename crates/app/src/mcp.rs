@@ -1,5 +1,6 @@
 //! `localpipe mcp`: lets the user's agents make assets for their games. It speaks the Model
-//! Context Protocol on stdin and stdout, has no window and needs no display.
+//! Context Protocol on stdin and stdout, has no window and needs no display. With `--listen` it
+//! serves agents on other computers instead, see [`remote`].
 //!
 //! The library stays with the program that has it open: the app, or this one while the app is
 //! closed. See `lp_engine::agent`.
@@ -11,6 +12,7 @@ mod materials;
 mod objects;
 mod params;
 mod pictures;
+pub mod remote;
 mod shop;
 mod status;
 mod tools;
@@ -19,11 +21,13 @@ mod work;
 #[cfg(test)]
 mod tests;
 
+use std::io::IsTerminal;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context;
+use anyhow::{Context, anyhow};
 use lp_core::ProjectPaths;
 use lp_engine::agent::Library;
 use rmcp::model::{
@@ -37,23 +41,32 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::format::plain;
 use folders::Folders;
+use remote::Listener;
 use shop::Shop;
 use work::Caller;
 
 /// The library lets go of the engine in this time, or never.
 const CLOSING: Duration = Duration::from_secs(10);
 
-pub fn run(folders: &[PathBuf]) -> anyhow::Result<()> {
+/// What follows `localpipe mcp`.
+#[derive(Debug, Default, PartialEq)]
+pub struct Options {
+    pub folders: Vec<PathBuf>,
+    /// Serves agents on other computers there, instead of the one that started this program.
+    pub listen: Option<SocketAddr>,
+}
+
+pub fn run(options: Options) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-    let result = runtime.block_on(serve(folders));
+    let result = runtime.block_on(serve(options));
     // Reading from stdin cannot be stopped, so waiting for it could take forever.
     runtime.shutdown_background();
     result
 }
 
-async fn serve(folders: &[PathBuf]) -> anyhow::Result<()> {
+async fn serve(options: Options) -> anyhow::Result<()> {
     let paths = ProjectPaths::discover()?;
-    let folders = Folders::find(folders, &paths)?;
+    let folders = Folders::find(&options.folders, &paths)?;
     if folders.allowed().is_empty() {
         tracing::warn!("agents can use no folder here; add --folder PATH");
     }
@@ -62,16 +75,48 @@ async fn serve(folders: &[PathBuf]) -> anyhow::Result<()> {
         .map(signal)
         .into_iter()
         .collect::<Result<Vec<Signal>, _>>()?;
+    let listener = match options.listen {
+        Some(address) => {
+            let listener = Listener::open(address, &paths).await.map_err(|text| anyhow!(text))?;
+            announce(&listener, &paths);
+            Some(listener)
+        }
+        None => None,
+    };
     let library = Library::new(paths.clone(), lp_engine::Options::default());
     let shop = Shop::new(paths, folders, Arc::new(library.clone()))?;
+    let agents = async {
+        match listener {
+            Some(listener) => match listener.serve(Server::for_others(shop)).await {},
+            None => talk(Server::new(shop)).await,
+        }
+    };
     let result = tokio::select! {
-        result = talk(Server::new(shop)) => result,
+        result = agents => result,
         () = any(&mut signals) => Ok(()),
     };
     if tokio::time::timeout(CLOSING, library.close()).await.is_err() {
         tracing::warn!("the library did not close in time");
     }
     result
+}
+
+/// Says how to connect. The key is only shown to a person, and never ends up in a log.
+fn announce(listener: &Listener, paths: &ProjectPaths) {
+    let door = &listener.door;
+    tracing::info!("agents can connect to {}", door.url);
+    let key = paths.agents_key_file();
+    if std::io::stderr().is_terminal() {
+        eprintln!(
+            "\nRun this on the other computer to connect Claude Code:\n\n  {}\n\nThe connection is \
+             not encrypted, so use it only in a network that you trust.\nTo lock everybody out, \
+             delete {} and start this again.\n",
+            door.command(),
+            key.display()
+        );
+    } else {
+        tracing::info!("their key is in {}", key.display());
+    }
 }
 
 async fn any(signals: &mut [Signal]) {
@@ -99,11 +144,17 @@ async fn talk(server: Server) -> anyhow::Result<()> {
 struct Server {
     shop: Arc<Shop>,
     tools: Arc<Vec<Tool>>,
+    /// Its agents are on other computers and do not see the files of this one.
+    remote: bool,
 }
 
 impl Server {
     fn new(shop: Shop) -> Self {
-        Self { shop: Arc::new(shop), tools: Arc::new(tools::all()) }
+        Self { shop: Arc::new(shop), tools: Arc::new(tools::all()), remote: false }
+    }
+
+    fn for_others(shop: Shop) -> Self {
+        Self { remote: true, ..Self::new(shop) }
     }
 }
 
@@ -112,7 +163,11 @@ impl ServerHandler for Server {
         let about = Implementation::new("localpipe", env!("CARGO_PKG_VERSION"));
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(about.with_title("localpipe"))
-            .with_instructions(tools::INSTRUCTIONS)
+            .with_instructions(if self.remote {
+                format!("{}{}", tools::INSTRUCTIONS, tools::FROM_ELSEWHERE)
+            } else {
+                tools::INSTRUCTIONS.to_owned()
+            })
     }
 
     async fn list_tools(

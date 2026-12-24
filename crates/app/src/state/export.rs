@@ -3,8 +3,9 @@
 use std::path::PathBuf;
 
 use lp_core::api::{Command, Export};
-use lp_core::{ExportProfile, JobId};
+use lp_core::{ExportProfile, JobId, Movement};
 
+use super::studio::asset::Asset;
 use super::{Dialog, Effect, Page, State};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,14 +28,30 @@ pub enum Message {
     Folder(String),
     PickFolder,
     FolderPicked(PathBuf),
+    /// Whether characters get this movement.
+    Movement(&'static Movement, bool),
+    /// All movements, or none.
+    Movements(bool),
 }
 
-/// The backend saves profile and folder once an export has worked.
+/// The backend saves all but the last export once one has worked.
 #[derive(Default)]
 pub struct Exports {
     pub profile: ExportProfile,
     pub folder: String,
+    movements: Vec<&'static Movement>,
     pub last: Option<Exported>,
+}
+
+impl Exports {
+    /// Those that characters get, in the order in which they are listed.
+    pub fn movements(&self) -> &[&'static Movement] {
+        &self.movements
+    }
+
+    fn choose(&mut self, is_chosen: impl Fn(&'static Movement) -> bool) {
+        self.movements = Movement::all().iter().filter(|movement| is_chosen(movement)).collect();
+    }
 }
 
 impl State {
@@ -45,11 +62,18 @@ impl State {
             Message::Folder(text) => exports.folder = text,
             Message::PickFolder => effects.push(Effect::PickFolder(self.export_folder())),
             Message::FolderPicked(folder) => exports.folder = folder.to_string_lossy().into_owned(),
+            Message::Movement(movement, with) => {
+                let before = std::mem::take(&mut exports.movements);
+                exports.choose(|m| if m == movement { with } else { before.contains(&m) });
+            }
+            Message::Movements(all) => exports.choose(|_| all),
         }
     }
 
     pub(super) fn restore_exports(&mut self) {
         self.exports.profile = self.settings.export_profile;
+        let chosen = &self.settings.export_movements;
+        self.exports.choose(|movement| chosen.contains(&movement.id));
         if let Some(folder) = &self.settings.export_folder {
             self.exports.folder = folder.to_string_lossy().into_owned();
         }
@@ -72,6 +96,12 @@ impl State {
         }
     }
 
+    /// Whether the open page exports a character with its skeleton.
+    pub fn exports_character(&self) -> bool {
+        let job = self.exportable().and_then(|id| self.jobs.get(id));
+        job.and_then(Asset::of).is_some_and(|asset| asset.is_rigged())
+    }
+
     /// What became of the last export of what is on the page.
     pub fn export_state(&self) -> Option<&ExportState> {
         let last = self.exports.last.as_ref()?;
@@ -82,7 +112,10 @@ impl State {
         let (Some(job), Some(folder)) = (self.exportable(), self.export_folder()) else { return };
         let profile = self.exports.profile;
         self.exports.last = Some(Exported { job, profile, state: ExportState::Working });
-        effects.push(Effect::Send(Command::Export { job, profile, folder, replace }));
+        let chosen = self.exports.movements.iter().filter(|_| self.exports_character());
+        let movements = chosen.map(|movement| movement.id.clone()).collect();
+        let command = Command::Export { job, profile, folder, movements, replace };
+        effects.push(Effect::Send(command));
     }
 
     pub(super) fn exported(

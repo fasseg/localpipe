@@ -153,7 +153,13 @@ fn library_files(project: &Project) -> Vec<PathBuf> {
 
 async fn export(backend: &mut Backend, job: JobId, folder: &Path) -> Export {
     let profile = ExportProfile::Godot;
-    backend.send(Command::Export { job, profile, folder: folder.into(), replace: false });
+    backend.send(Command::Export {
+        job,
+        profile,
+        folder: folder.into(),
+        movements: Vec::new(),
+        replace: false,
+    });
     backend
         .wait(|e| match e {
             Event::Exported { job: of, result, .. } if *of == job => Some(result.clone()),
@@ -404,7 +410,13 @@ async fn the_real_tools_accept_what_the_backend_sends() {
     for (job, name) in [(brick.id, "test_brick"), (plain.id, "house"), (floored.id, "hall")] {
         for profile in ExportProfile::ALL {
             let folder = games.path().to_owned();
-            backend.send(Command::Export { job, profile, folder, replace: false });
+            backend.send(Command::Export {
+                job,
+                profile,
+                folder,
+                movements: Vec::new(),
+                replace: false,
+            });
             let result = backend
                 .wait(|e| match e {
                     Event::Exported { result, .. } => Some(result.clone()),

@@ -23,6 +23,11 @@ impl Folders {
             let places = project.into_iter().chain(std::env::current_dir());
             return Ok(Self::usual(places, home().as_deref(), paths));
         }
+        Self::given(wanted, paths)
+    }
+
+    /// Exactly these, which can be none at all.
+    pub fn given(wanted: &[PathBuf], paths: &ProjectPaths) -> anyhow::Result<Self> {
         Self::chosen(wanted, home().as_deref(), paths)
     }
 
@@ -165,7 +170,8 @@ impl Folders {
         if names.is_empty() {
             return "localpipe may not use any folder here. Tell the user to start the agent in \
                     the folder of the project, or to add `--folder PATH` after `localpipe mcp` in \
-                    the settings of the MCP server."
+                    the settings of the MCP server. For agents on another computer, the user \
+                    chooses the folder in localpipe, under Agents on the Settings page."
                 .into();
         }
         format!("localpipe may only use files in {}.", names.join(" and "))

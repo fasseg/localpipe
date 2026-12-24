@@ -13,6 +13,7 @@ use super::create::{self, Measured, Shown};
 use super::made::{Made, file_of, is_kept};
 use super::materials;
 use super::studio;
+use super::training;
 use super::workflow::{Task, Use};
 use super::{
     Dialog, Effect, List, Menu, Page, Press, Screen, State, Target, addons, can_download, library,
@@ -22,6 +23,7 @@ use super::{
 impl State {
     pub(super) fn go(&mut self, page: Page, effects: &mut Vec<Effect>) {
         (self.menu, self.compare) = (None, None);
+        self.save_training(effects);
         if self.page != page {
             self.key_wanted_on = None;
             self.zoom = Default::default();
@@ -30,24 +32,27 @@ impl State {
         // A list that is shown again starts at the top unless it is told otherwise.
         effects.extend(match page {
             Page::Library => Some(Effect::ScrollTo(List::Library, self.library.grid.offset)),
-            Page::Addons => Some(self.scroll_addons()),
+            Page::Addons => self.scroll_addons(),
             _ => None,
         });
     }
 
-    fn scroll_addons(&self) -> Effect {
-        match self.addons.tab {
-            addons::Tab::Installed => Effect::ScrollTo(List::Addons, self.addons.grid.offset),
-            addons::Tab::Online => Effect::ScrollTo(List::Online, self.addons.online.grid.offset),
+    fn scroll_addons(&self) -> Option<Effect> {
+        let addons = &self.addons;
+        match addons.tab {
+            addons::Tab::Installed => Some(Effect::ScrollTo(List::Addons, addons.grid.offset)),
+            addons::Tab::Online => Some(Effect::ScrollTo(List::Online, addons.online.grid.offset)),
+            addons::Tab::Own => None,
         }
     }
 
     pub(super) fn update_addons(&mut self, message: addons::Message, effects: &mut Vec<Effect>) {
+        self.save_training(effects);
         let family = self.current_family();
         let (command, to_top) = self.addons.update(message, &family);
         effects.extend(command.map(Effect::Send));
         if to_top {
-            effects.push(self.scroll_addons());
+            effects.extend(self.scroll_addons());
         }
     }
 
@@ -85,6 +90,10 @@ impl State {
             self.import_photo(path, effects);
             return;
         }
+        if self.page == Page::Addons && self.addons.tab == addons::Tab::Own {
+            self.import_for_training(vec![path], effects);
+            return;
+        }
         self.go(Page::Create, effects);
         // While editing, another picture is more likely an addition than a replacement.
         let editing = self.create.task() == Task::With(Use::Edit);
@@ -100,6 +109,9 @@ impl State {
             Page::Create => self.start_form(effects),
             Page::Studio => self.update_studio(studio::Message::Next, effects),
             Page::Materials => self.update_materials(materials::Message::Next, effects),
+            Page::Addons if self.visible_training().is_some() => {
+                self.update_training(training::Message::Next, effects);
+            }
             _ => {}
         }
     }
@@ -226,6 +238,7 @@ impl State {
                 self.go(Page::Materials, effects);
                 self.open_in_materials(id, effects);
             }
+            Action::UseForTraining => self.use_for_training(&[id], effects),
             Action::Delete => self.ask(Dialog::DeleteResults(vec![id]), effects),
             Action::Show => {
                 self.create.shown = Shown::Job(id);
@@ -255,7 +268,7 @@ impl State {
         self.go(Page::Create, effects);
     }
 
-    fn edit(&mut self, message: create::Message) {
+    pub(super) fn edit(&mut self, message: create::Message) {
         let known = create::Known { presets: &self.presets, addons: &self.addons.list };
         self.create.update(message, known);
     }
@@ -296,7 +309,12 @@ impl State {
         let after = self.shot(job, "This picture")?;
         let source = made.sources().first().map(|path| {
             let maker = self.jobs.maker(Path::new(path)).and_then(|job| self.shot(job, "Before"));
-            maker.unwrap_or(Shot { path: (*path).to_owned(), name: "Before", size: None })
+            maker.unwrap_or(Shot {
+                path: (*path).to_owned(),
+                name: "Before".into(),
+                size: None,
+                about: None,
+            })
         });
         let other = || {
             let others = self.recent().skip_while(|other| other.id != job.id).skip(1);
@@ -308,7 +326,7 @@ impl State {
 
     pub fn shot(&self, job: &Job, name: &'static str) -> Option<Shot> {
         let path = file_of(job)?.to_string_lossy().into_owned();
-        Some(Shot { path, name, size: Some(Made::of(job)?.size()) })
+        Some(Shot { path, name: name.into(), size: Some(Made::of(job)?.size()), about: None })
     }
 
     pub fn can_compare(&self, job: &Job) -> bool {
@@ -356,6 +374,10 @@ impl State {
             Some(Dialog::DeleteModel(id)) => Command::DeleteModel(id),
             Some(Dialog::DeleteResults(jobs)) => Command::DeleteResults(jobs),
             Some(Dialog::DeleteAddon(id)) => Command::DeleteAddon { kind: id.kind, file: id.file },
+            Some(Dialog::DeleteTraining(id)) => return self.delete_training(id, effects),
+            Some(Dialog::DescribeAgain) => return self.describe_pictures(true, effects),
+            // Every choice has a button of its own.
+            Some(Dialog::ForTraining(_)) => return,
             Some(Dialog::RemoveHost(host)) => Command::RemoveHost(host),
             Some(Dialog::NeedsModels(workflow)) => {
                 let needed = self.templates.models(workflow).to_vec();
@@ -399,6 +421,7 @@ impl State {
             Page::Addons if self.addons.tab == addons::Tab::Online => {
                 self.addons.online.selected = None;
             }
+            Page::Addons if self.addons.tab == addons::Tab::Own => self.escape_in_training(),
             Page::Addons => self.addons.select(None),
             _ => {}
         }
@@ -472,11 +495,12 @@ impl State {
             Page::Studio => self.press_in_studio(press),
             Page::Materials => self.press_in_materials(press, effects),
             Page::Library => self.press_in_library(press, effects),
+            Page::Addons => self.press_in_training(press),
             _ => {}
         }
     }
 
-    fn press_zoom(&mut self, press: Press) {
+    pub(super) fn press_zoom(&mut self, press: Press) {
         match press {
             Press::ZoomIn => self.zoom = self.zoom.stepped(true),
             Press::ZoomOut => self.zoom = self.zoom.stepped(false),

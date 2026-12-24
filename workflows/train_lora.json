@@ -1,0 +1,76 @@
+{
+  "description": "Train a LoRA for Z-Image",
+  "models": [
+    "z-image-base-int8",
+    "z-image-turbo-int8"
+  ],
+  "params": {
+    "pictures": ["train", "pictures"],
+    "library": ["train", "library"],
+    "folder": ["train", "folder"],
+    "size": ["train", "size"],
+    "steps": ["train", "steps"],
+    "save_every": ["train", "save_every"],
+    "rank": ["train", "rank"],
+    "learning_rate": ["train", "learning_rate"],
+    "shift": ["train", "shift"],
+    "seed": ["train", "seed"],
+    "unet": ["unet", "unet_name"]
+  },
+  "outputs": {
+    "training": "train"
+  },
+  "graph": {
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "z_image_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "_meta": {
+        "title": "Load image model"
+      }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen_3_4b_fp8_mixed.safetensors",
+        "type": "lumina2",
+        "device": "default"
+      },
+      "_meta": {
+        "title": "Load text encoder"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "ae.safetensors"
+      },
+      "_meta": {
+        "title": "Load VAE"
+      }
+    },
+    "train": {
+      "class_type": "LocalpipeTrainLora",
+      "inputs": {
+        "model": ["unet", 0],
+        "clip": ["clip", 0],
+        "vae": ["vae", 0],
+        "pictures": "",
+        "library": "",
+        "folder": "",
+        "size": 512,
+        "steps": 600,
+        "save_every": 100,
+        "rank": 16,
+        "learning_rate": 0.0004,
+        "shift": 2.0,
+        "seed": 0
+      },
+      "_meta": {
+        "title": "Train"
+      }
+    }
+  }
+}

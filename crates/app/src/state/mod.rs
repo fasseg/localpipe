@@ -16,7 +16,9 @@ pub mod mask;
 pub mod materials;
 pub mod number;
 pub mod online;
+pub mod remote_agents;
 pub mod studio;
+pub mod training;
 pub mod workflow;
 pub mod zoom;
 
@@ -35,6 +37,7 @@ use lp_core::api::{
 use lp_core::online::CATALOG_HOST;
 use lp_core::{
     AddonKind, Catalog, Family, Job, JobId, JobStatus, Model, Preset, ProjectPaths, Settings,
+    TrainingId,
 };
 
 use actions::On;
@@ -52,6 +55,7 @@ use materials::item::{Item, Surface};
 use studio::Studio;
 use studio::asset::Asset;
 use studio::skeleton::Loaded;
+use training::Trainings;
 use workflow::{Base, Templates};
 use zoom::Zoom;
 
@@ -109,6 +113,11 @@ pub enum Dialog {
     DeleteModel(String),
     DeleteResults(Vec<JobId>),
     DeleteAddon(addons::Id),
+    DeleteTraining(TrainingId),
+    /// Every picture of the open training has a description already.
+    DescribeAgain,
+    /// Which LoRA these pictures of the library are for.
+    ForTraining(Vec<JobId>),
     RemoveHost(String),
     /// An action needs models that are not installed. Holds the workflow.
     NeedsModels(&'static str),
@@ -147,6 +156,8 @@ pub enum Menu {
     OnlineSort,
     OnlineHost,
     OnlineVersion,
+    /// Which run of a training is compared.
+    TrainingRun,
 }
 
 /// Keys whose meaning depends on the page.
@@ -218,6 +229,9 @@ pub enum Message {
     Materials(materials::Message),
     /// Leads to the Materials page with the result of this job.
     OpenInMaterials(JobId),
+    Training(training::Message),
+    /// Teaches a LoRA with these pictures of the library.
+    UseForTraining(Vec<JobId>),
     Export(export::Message),
     /// Installs the tools for 3D models and materials.
     RunSetup,
@@ -250,6 +264,8 @@ pub enum Message {
     StopEngine,
     RestartEngine,
     DownloadMissing,
+
+    RemoteAgents(remote_agents::Message),
 
     /// While a control is being dragged: shown, but not saved yet.
     EditSettings(Settings),
@@ -300,6 +316,8 @@ pub enum List {
     Online,
     Steps,
     MaterialSteps,
+    TrainingSteps,
+    TrainingPictures,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -325,8 +343,18 @@ pub enum Effect {
     ImportPhoto(PathBuf),
     LoadSolid(materials::Solid),
     DeleteCover(PathBuf),
+    /// Chooses several pictures to learn from.
+    PickTrainingPictures,
+    /// Copies pictures into the library, for this visit of a training.
+    ImportForTraining(u64, Vec<PathBuf>),
+    /// Saves the open training soon, unless there is another change until then.
+    SaveTrainingLater(u64),
+    /// Something that took long is done.
+    RequestAttention,
     /// Chooses where exports go, starting in this folder.
     PickFolder(Option<PathBuf>),
+    /// Chooses the folder for agents on other computers, starting in this one.
+    PickAgentsFolder(Option<PathBuf>),
     Measure(String),
     SaveMask(u64, mask::Snapshot),
     LoadMask(String),
@@ -386,6 +414,7 @@ pub struct State {
     pub create: Create,
     pub studio: Studio,
     pub materials: Materials,
+    pub training: Trainings,
     pub exports: Exports,
     /// The path that is being typed for a starting picture.
     pub picture_path: String,
@@ -396,6 +425,7 @@ pub struct State {
     pub library: Library,
     pub addons: Addons,
     pub hosts: Hosts,
+    pub remote_agents: remote_agents::Form,
     /// Where to go back to after a key was entered.
     key_wanted_on: Option<Page>,
 
@@ -445,6 +475,7 @@ impl State {
             create: Create::default(),
             studio: Studio::default(),
             materials: Materials::default(),
+            training: Trainings::default(),
             exports: Exports::default(),
             picture_path: String::new(),
             zoom: Zoom::default(),
@@ -453,6 +484,7 @@ impl State {
             library: Library::default(),
             addons: Addons::default(),
             hosts: Hosts::default(),
+            remote_agents: remote_agents::Form::default(),
             key_wanted_on: None,
             images: Images::default(),
             preview: None,
@@ -483,6 +515,7 @@ impl State {
         if shown != self.zoomed_job {
             (self.zoomed_job, self.zoom) = (shown, Zoom::default());
         }
+        self.see_training();
         effects.extend(self.load_models());
         effects.extend(self.guess_joints());
         effects.extend(self.load_solids());
@@ -587,6 +620,8 @@ impl State {
                 self.go(Page::Materials, effects);
                 self.open_in_materials(id, effects);
             }
+            Message::Training(message) => self.update_training(message, effects),
+            Message::UseForTraining(jobs) => self.use_for_training(&jobs, effects),
             Message::Export(message) => self.update_exports(message, effects),
             Message::RunSetup => {
                 self.setup_steps.clear();
@@ -679,8 +714,13 @@ impl State {
                         self.setup_steps.clear();
                         self.setup_log.clear();
                     }
-                    // The user wants to see the new attempt.
-                    Command::Retry { .. } => self.create.shown = Shown::Latest,
+                    // The user wants to see the new attempt. Those of trainings are not shown there.
+                    Command::Retry { job, .. } => {
+                        let job = self.jobs.get(*job);
+                        if job.is_none_or(|job| job.spec.training.is_none()) {
+                            self.create.shown = Shown::Latest;
+                        }
+                    }
                     _ => {}
                 }
                 effects.push(Effect::Send(command));
@@ -696,6 +736,7 @@ impl State {
                 self.download(&needed, effects);
             }
 
+            Message::RemoteAgents(message) => self.update_remote_agents(message, effects),
             Message::EditSettings(settings) => self.settings = settings.sanitized(),
             Message::SaveSettings(settings) => {
                 self.settings = settings.sanitized();
@@ -735,6 +776,8 @@ impl State {
             Message::Problem(text) => self.notify(NoticeLevel::Error, text),
             Message::CloseRequested if self.closing => effects.push(Effect::Exit),
             Message::CloseRequested => {
+                // While the backend still listens.
+                self.save_training(effects);
                 self.closing = true;
                 (self.dialog, self.menu) = (None, None);
                 if matches!(self.screen, Screen::Fatal(_)) {
@@ -750,7 +793,9 @@ impl State {
     fn apply(&mut self, event: Event, effects: &mut Vec<Effect>) {
         match event {
             Event::Snapshot(snapshot) => {
-                self.restore(*snapshot);
+                let mut snapshot = *snapshot;
+                self.restore_trainings(std::mem::take(&mut snapshot.trainings));
+                self.restore(snapshot);
                 self.restore_exports();
                 self.restore_studio(effects);
                 self.restore_materials(effects);
@@ -786,13 +831,16 @@ impl State {
                 let succeeded = |job: &Job| job.status == JobStatus::Succeeded;
                 let known = self.jobs.get(id);
                 let added = known.is_none();
+                let before = known.map(|job| job.status);
                 let finished = succeeded(&job) && !known.is_some_and(succeeded);
                 self.jobs.put(job);
                 self.studio_job_changed(id, added, finished, effects);
                 self.materials_job_changed(id, added, finished, effects);
+                self.training_job_changed(id, before, effects);
             }
             Event::JobRemoved(id) => self.forget_job(id, effects),
             Event::Progress(progress) => {
+                self.training_progress(&progress);
                 self.progress.insert(progress.job, progress);
             }
             // Replaces a preview that is still waiting: only the newest one matters.
@@ -806,6 +854,8 @@ impl State {
             }
             Event::Vram(vram) => self.vram = Some(vram),
             Event::Settings(settings) => self.settings = settings,
+            Event::Training(training) => self.training_changed(training, effects),
+            Event::TrainingRemoved(id) => self.training_removed(id),
             Event::Addon(addon) => self.addons.put(addon),
             Event::AddonRemoved { kind, file } => self.addons.remove(&addons::Id { kind, file }),
             Event::AddonDownload { source, state: ModelState::Missing } => {
@@ -831,14 +881,25 @@ impl State {
                 self.addons.import_ended();
                 self.studio_refused();
                 self.materials_refused();
+                self.training.refused();
                 self.notify(notice.level, notice.text);
             }
         }
     }
 
     fn restore(&mut self, snapshot: Snapshot) {
-        let Snapshot { engine, setup, jobs, models, settings, vram, addons, hosts, tools } =
-            snapshot;
+        let Snapshot {
+            engine,
+            setup,
+            jobs,
+            models,
+            settings,
+            vram,
+            addons,
+            hosts,
+            tools,
+            trainings: _,
+        } = snapshot;
         self.tools = tools;
         self.screen =
             if engine == EngineState::NotInstalled { Screen::Setup } else { Screen::Main };
@@ -889,6 +950,7 @@ impl State {
             self.create.shown = Shown::Latest;
         }
         self.progress.remove(&id);
+        self.training_forget(id);
         let Some(job) = self.jobs.remove(id) else { return };
         self.studio_forget(&job, effects);
         self.materials_forget(&job, effects);
@@ -1131,6 +1193,9 @@ pub fn can_download(state: &ModelState) -> bool {
 pub fn summary(job: &Job) -> String {
     if let Some(made) = Made::of(job) {
         return made.summary();
+    }
+    if let Some(text) = training::summary(job) {
+        return text;
     }
     let asset = Asset::of(job).map(|asset| asset.summary());
     asset.or_else(|| Item::of(job).map(|item| item.summary())).unwrap_or_default()

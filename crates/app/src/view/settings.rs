@@ -10,12 +10,11 @@ use super::{line, page};
 use crate::state::{Message, State};
 use crate::theme::{self, color, size, space};
 use crate::widgets::focus::Focus;
-use crate::widgets::{Kind, action, badge, body, icon, icon_button, soft, subtitle};
+use crate::widgets::{Kind, action, badge, body, icon, soft, subtitle};
 
+mod agents;
 mod hosts;
 
-/// Connects Claude Code in every project. Agents may then use the files of the project they are in.
-pub const CONNECT: &str = "claude mcp add --scope user localpipe -- localpipe mcp";
 const RESERVE_STEP: f32 = 0.5;
 const MAX_RESERVE: f32 = 8.0;
 /// Minutes the slider offers. 0 means never and sits at the far end.
@@ -69,45 +68,9 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ],
     );
 
-    let copy = icon_button(
-        Kind::Secondary,
-        Icon::Copy,
-        "Copy the command",
-        Some(Message::Copy(CONNECT.into())),
-    );
-    let agents = card(
-        "Agents",
-        Some(
-            "Coding agents such as Claude Code can make pictures, 3D models and materials for \
-             your project. Their jobs appear in the queue and in the library.",
-        ),
-        vec![
-            row_of(
-                "Let agents use localpipe",
-                "They cannot delete results, change settings or see your keys.",
-                false,
-                switch(settings.agents, |on| Settings { agents: on, ..settings.clone() }),
-            ),
-            column![
-                body("Connect Claude Code"),
-                soft("Run this once in a terminal, then start Claude Code in your project."),
-                row![
-                    container(body(CONNECT).size(size::LABEL))
-                        .padding([space::S, space::M])
-                        .width(Fill)
-                        .style(theme::fill(color::CONTROL)),
-                    copy,
-                ]
-                .spacing(space::S)
-                .align_y(Alignment::Center),
-            ]
-            .spacing(space::S)
-            .into(),
-        ],
-    );
-
     let restart = state.needs_restart().then(|| restart_hint(state));
-    let content = column![restart, hosts::view(state), engine, memory, agents].spacing(space::L);
+    let content =
+        column![restart, hosts::view(state), engine, memory, agents::view(state)].spacing(space::L);
     page("Settings", "Changes are saved right away.", content)
 }
 
@@ -160,7 +123,10 @@ fn row_of<'a>(
 }
 
 fn switch<'a>(on: bool, change: impl Fn(bool) -> Settings) -> Element<'a, Message> {
-    let toggled = Message::SaveSettings(change(!on));
+    toggle(on, Message::SaveSettings(change(!on)))
+}
+
+fn toggle<'a>(on: bool, toggled: Message) -> Element<'a, Message> {
     let press = toggled.clone();
     let toggler =
         toggler(on).on_toggle(move |_| press.clone()).size(22).style(theme::toggler_style);

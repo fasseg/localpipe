@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use lp_core::agent::{Ask, Seen};
 use lp_core::asset::is_tool_job;
-use lp_core::{AddonKind, JobStatus};
+use lp_core::training::is_run;
+use lp_core::{AddonKind, JobStatus, Movement};
 use serde::Serialize;
 
 use super::answer::{Answer, Entry, word};
@@ -34,6 +35,8 @@ struct Overview {
     app_is_open: bool,
     picture_models: Vec<PictureModel>,
     model_makers: Vec<ModelMaker>,
+    /// Ids of what characters can do, by kind.
+    movements: Vec<String>,
     loras: Vec<Lora>,
     #[serde(skip_serializing_if = "Option::is_none")]
     more_loras: Option<usize>,
@@ -79,6 +82,11 @@ const TIMES: [&str; 9] = [
     "material, 1k: 1 min",
     "material, 2k: 4 min",
 ];
+
+fn kind_of_movement((kind, movements): (&str, &[Movement])) -> String {
+    let ids: Vec<&str> = movements.iter().map(|movement| movement.id.as_str()).collect();
+    format!("{kind}: {}", ids.join(", "))
+}
 
 pub async fn overview(shop: &Arc<Shop>) -> Told<Answer> {
     let stock = shop.stock().await?;
@@ -158,6 +166,7 @@ pub async fn overview(shop: &Arc<Shop>) -> Told<Answer> {
                 installed: installed("image_to_3d_pixal"),
             },
         ],
+        movements: Movement::groups().map(kind_of_movement).collect(),
         loras,
         more_loras,
         missing_models: missing.map(|model| format!("{}: {}", model.name, model.purpose)).collect(),
@@ -171,7 +180,13 @@ pub async fn overview(shop: &Arc<Shop>) -> Told<Answer> {
 /// "Rusty lantern (model), Refine shape, for Claude Code"
 fn in_words(seen: &Seen) -> String {
     let spec = &seen.job.spec;
-    let is = word(&seen.job).unwrap_or("job");
+    let is = match spec.training {
+        Some(_) if is_run(&seen.job) => {
+            "the user trains a LoRA, which takes a while and only the user can pause"
+        }
+        Some(_) => "for a LoRA of the user",
+        None => word(&seen.job).unwrap_or("job"),
+    };
     let state = match (&seen.job.status, &seen.progress) {
         (JobStatus::Queued, _) => format!("waits for {} others", seen.ahead),
         (_, Some(progress)) => progress.stage.clone(),
@@ -193,8 +208,8 @@ pub async fn results(shop: &Arc<Shop>, params: ListResults) -> Told<Answer> {
     let limit = params.limit.unwrap_or(20);
     check("limit", Some(limit), &(1..=100))?;
     let search = params.search.map(|text| text.trim().to_lowercase()).filter(|t| !t.is_empty());
-    let asked = if search.is_some() { SEARCHED } else { limit };
-    let seen = shop.look(Ask::Results { limit: asked }).await?;
+    // The newest ones can be test pictures of a training, which do not count.
+    let seen = shop.look(Ask::Results { limit: SEARCHED }).await?;
     let library = shop.paths.library();
     let fits = |seen: &&Seen| {
         let spec = &seen.job.spec;

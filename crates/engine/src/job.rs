@@ -9,15 +9,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lp_core::api::{Event, Notice, NoticeLevel, Progress};
+use lp_core::training::TEST;
 use lp_core::{
-    AddonKind, Catalog, ErrorKind, Job, JobError, LoraUse, ProjectPaths, asset, material,
+    AddonKind, Catalog, ErrorKind, Job, JobError, JobSpec, LoraUse, ParamValue, ProjectPaths,
+    TrainingId, asset, material, training,
 };
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
 use crate::addons;
+use crate::backend::training_commands::{entries, job_folder as job_folder_of};
 use crate::client::{Client, ClientError, EngineMessage};
+use crate::download::check_space;
 use crate::errors::{self, error, invalid, other};
 use crate::files;
 use crate::outputs;
@@ -37,6 +41,8 @@ const FULL_MODELS: [&str; 2] = ["image_to_3d", "image_to_3d_pixal"];
 const SHARED_INPUTS: &str = "localpipe";
 /// More than any job uses, because the newest ones may belong to the running job.
 const KEPT_INPUTS: usize = 32;
+/// Size of a LoRA for Z-Image, for each unit of its rank.
+const BYTES_PER_RANK: u64 = 3_900_000;
 const QUEUE_CHECK: Duration = Duration::from_secs(2);
 
 pub struct JobRunner {
@@ -73,6 +79,10 @@ impl JobRunner {
         }
         self.report_unsuitable_loras();
         self.check(&record, &workflow)?;
+        if self.job.spec.training.is_some() && self.job.spec.workflow != TEST {
+            // The nodes have written everything to the folder of the training.
+            return Ok(vec![]);
+        }
         let (paths, job) = (self.paths.clone(), self.job.id);
         let leans = asset::CAMERA_POSE.contains(&self.job.spec.workflow.as_str());
         tokio::task::spawn_blocking(move || {
@@ -102,7 +112,12 @@ impl JobRunner {
         for lora in &spec.loras {
             check_lora(&models, lora)?;
         }
-        let mut workflow = template.fill(spec)?;
+        let mut workflow = match spec.training {
+            Some(training) if spec.workflow != TEST => {
+                template.fill(&self.with_folders(training)?)?
+            }
+            _ => template.fill(spec)?,
+        };
         let folder = job_folder(&self.job);
         remove_leftovers(&self.paths, &folder);
         workflow.save_into(&folder);
@@ -110,8 +125,38 @@ impl JobRunner {
         Ok(workflow)
     }
 
+    /// The nodes for trainings read and write the library themselves.
+    fn with_folders(&self, training: TrainingId) -> Result<JobSpec, JobError> {
+        let mut spec = self.job.spec.clone();
+        let library = self.paths.library();
+        for entry in entries(&spec) {
+            outputs::file_inside(&library, Path::new(&entry.file)).map_err(|e| {
+                let message = "One of the pictures of this training is missing. Remove it from the \
+                               training and add it again.";
+                error(ErrorKind::InvalidWorkflow, message, Some(format!("{}: {e}", entry.file)))
+            })?;
+        }
+        let folder = job_folder_of(&self.paths, training, self.job.id);
+        std::fs::create_dir_all(&folder).map_err(errors::not_saved)?;
+        if let Some(ParamValue::Int(rank)) = spec.params.get("rank") {
+            // The stages and twice the same for the state, which is saved next to the old one.
+            let bytes = rank.unsigned_abs() * BYTES_PER_RANK * 10;
+            check_space(&folder, bytes).map_err(invalid)?;
+        }
+        for (name, path) in [("library", &library), ("folder", &folder)] {
+            let path = path.to_str().ok_or_else(|| {
+                invalid("The folder of the library has a name that the engine cannot use.")
+            })?;
+            spec.params.insert(name.into(), ParamValue::Text(path.into()));
+        }
+        Ok(spec)
+    }
+
     fn memory_advice(&self, workflow: &Workflow) -> &'static str {
         let spec = &self.job.spec;
+        if training::is_run(&self.job) {
+            return errors::TRAINING_MEMORY_ADVICE;
+        }
         if let Some(size) = material::MAPS.iter().position(|name| *name == spec.workflow) {
             // The second one doubles the size of the texture.
             return errors::maps_memory_advice(size == 1);

@@ -8,6 +8,11 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+bytes.workspace = true
+http-body-util.workspace = true
+# With `hyper-util` and `http-body-util`: agents on other computers connect over HTTP.
+hyper.workspace = true
+hyper-util.workspace = true
 iced.workspace = true
 # For `image::allocate`: iced exports it only together with every image codec.
 iced_runtime = "0.14.0"

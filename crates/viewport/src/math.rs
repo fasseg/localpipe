@@ -168,6 +168,16 @@ impl Mat4 {
         Self::turned(axis, sine, cosine)
     }
 
+    /// The turn of a quaternion (x, y, z, w), which must be of length one.
+    pub fn of_quaternion([x, y, z, w]: [f32; 4]) -> Self {
+        Self([
+            [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w), 0.0],
+            [2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w), 0.0],
+            [2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y), 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ])
+    }
+
     /// Turns the shortest way from one direction to another. Both must be of length one.
     pub fn turn_between(from: Vec3, to: Vec3) -> Self {
         let across = from.cross(to);

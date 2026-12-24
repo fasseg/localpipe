@@ -230,7 +230,7 @@ impl Shop {
         let _ = self.events.send(event);
     }
 
-    fn notice(&self, level: NoticeLevel, text: &str) {
+    pub fn notice(&self, level: NoticeLevel, text: &str) {
         self.send(Event::Notice(Notice { level, text: text.into() }));
     }
 
@@ -348,6 +348,21 @@ impl Shop {
     fn answer(&mut self, event: Event) {
         self.later.retain(|(_, event)| !matches!(event, Event::Online { .. }));
         self.later.push((ANSWER, event));
+    }
+
+    /// Adds a LoRA that the user has made. Returns its file.
+    pub fn keep(&mut self, name: &str, word: &str, steps: u32, preview: Option<PathBuf>) -> String {
+        let plain = |c: char| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' };
+        let file = format!("{}.safetensors", name.chars().map(plain).collect::<String>());
+        let copy = self.previews.join(format!("{:x}.png", hash(&file)));
+        let preview = preview.filter(|preview| std::fs::copy(preview, &copy).is_ok());
+        self.put(Addon {
+            version: format!("{steps} steps"),
+            trigger_words: if word.is_empty() { Vec::new() } else { vec![word.into()] },
+            preview: preview.map(|_| copy),
+            ..addon(AddonKind::Lora, &file, name, Some(Family::ZImage), 86_000_000)
+        });
+        file
     }
 
     fn put(&mut self, addon: Addon) {

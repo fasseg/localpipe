@@ -17,6 +17,8 @@ pub enum Tab {
     #[default]
     Installed,
     Online,
+    /// Makes new LoRAs from the user's pictures.
+    Own,
 }
 
 /// Identifies an add-on.

@@ -140,6 +140,38 @@ dest = "vae/qwen_image_2.1_vae_bf16.safetensors"
 size = 675509688
 sha256 = "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9"
 
+# Learns from the user's pictures. The LoRA is used with Z-Image-Turbo, which has to be there anyway
+# and brings the text encoder and the VAE.
+[[model]]
+id = "z-image-base-int8"
+name = "Z-Image"
+use = "Making your own LoRAs"
+licence = "Apache-2.0"
+commercial = "yes"
+repo = "Comfy-Org/Z-Image"
+revision = "94d47a468ec820d29a5dc09d4642539d76d49542"
+
+[[model.file]]
+path = "split_files/diffusion_models/z_image_int8_convrot.safetensors"
+dest = "diffusion_models/z_image_int8_convrot.safetensors"
+size = 6201001296
+sha256 = "eb2b470694fbd9778f15efd309000ea0091312c018c10a352c120b1da9bf4279"
+
+[[model]]
+id = "qwen3-vl-8b-int8"
+name = "Qwen3-VL"
+use = "Describing pictures for your own LoRAs"
+licence = "Apache-2.0"
+commercial = "yes"
+repo = "Comfy-Org/Qwen3-VL"
+revision = "6676014092425d9eb192d4f2974b5f04d5d6ca02"
+
+[[model.file]]
+path = "text_encoders/qwen3vl_8b_int8_convrot.safetensors"
+dest = "text_encoders/qwen3vl_8b_int8_convrot.safetensors"
+size = 9350798360
+sha256 = "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f"
+
 # Gated: accept the licence on the model's page first, then save a Hugging Face key in Settings.
 [[model]]
 id = "flux3-klein-int8"

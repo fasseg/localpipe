@@ -11,7 +11,7 @@ use crate::state::{Dialog, Message, Page, State};
 use crate::theme::{self, color, radius, space};
 use crate::widgets::focus::Focus;
 use crate::widgets::{
-    Kind, action, body, caption, dot, gap, icon, icon_button, level, spinner, subtitle,
+    Kind, action, body, caption, dot, gap, icon, icon_button, level, spinner, subtitle, tip_above,
 };
 
 const WIDTH: f32 = 216.0;
@@ -30,7 +30,8 @@ pub fn view(state: &State) -> Element<'_, Message> {
             Page::Models => (Icon::Boxes, "Models"),
             Page::Settings => (Icon::Settings, "Settings"),
         };
-        nav_item(symbol, name, index + 1, state.page == *page, Message::Go(*page))
+        let news = *page == Page::Addons && !state.training.news.is_empty();
+        nav_item(symbol, name, index + 1, state.page == *page, news, Message::Go(*page))
     });
     let content = column![
         container(brand).padding([space::S, space::M]),
@@ -52,12 +53,15 @@ fn nav_item<'a>(
     name: &'a str,
     number: usize,
     selected: bool,
+    news: bool,
     message: Message,
 ) -> Element<'a, Message> {
     let symbol = icon(symbol, 18.0).color_maybe(selected.then_some(color::ACCENT));
     let shortcut = caption(format!("Ctrl {number}"));
-    let content =
-        row![symbol, body(name), gap(), shortcut].spacing(space::M).align_y(Alignment::Center);
+    let news = news.then(|| tip_above(dot(color::ACCENT), "A training has ended"));
+    let content = row![symbol, body(name), news, gap(), shortcut]
+        .spacing(space::M)
+        .align_y(Alignment::Center);
     let button = button(container(content).center_y(Fill))
         .width(Fill)
         .height(40)

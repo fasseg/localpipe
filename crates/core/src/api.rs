@@ -11,9 +11,10 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::agent::Answer;
 use crate::online::{OnlineCursor, OnlinePage, OnlineQuery};
+use crate::training::Stage;
 use crate::{
     Addon, AddonKind, AddonSource, ExportProfile, HostInfo, Job, JobId, JobSpec, OnlineModel,
-    Secret, Settings,
+    Secret, Settings, Training, TrainingId,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +42,8 @@ pub enum Command {
         job: JobId,
         profile: ExportProfile,
         folder: PathBuf,
+        /// Ids of [`Movement`](crate::Movement)s that a character gets. Others ignore them.
+        movements: Vec<String>,
         /// Replace the files of an earlier export.
         replace: bool,
     },
@@ -58,6 +61,7 @@ pub enum Command {
         job: JobId,
         profile: ExportProfile,
         folder: PathBuf,
+        movements: Vec<String>,
         replace: bool,
         reply: Reply,
     },
@@ -95,6 +99,23 @@ pub enum Command {
     DeleteAddon {
         kind: AddonKind,
         file: String,
+    },
+
+    /// Adds a training, if its id is 0, or takes over what the user has changed. Which stages there
+    /// are and which were kept is decided by the backend. Answered with [`Event::Training`].
+    ///
+    /// Everything else about a training is done with jobs: see [`Training::describe`],
+    /// [`Training::train`] and [`Training::test`]. A run is paused with `Cancel` and continued with
+    /// `Retry`. Test pictures of a finished run are ordered by the backend.
+    SaveTraining(Training),
+    /// Deletes it with its runs, stages and test pictures. LoRAs that were kept stay.
+    DeleteTraining(TrainingId),
+    /// Copies a stage into the user's LoRAs, with the name and trigger word of the training.
+    /// `preview` is a test picture, relative to the library.
+    KeepStage {
+        training: TrainingId,
+        stage: Stage,
+        preview: Option<PathBuf>,
     },
 
     /// Answered with [`Event::Online`] and the same number. A newer search replaces an older one.
@@ -222,6 +243,9 @@ pub enum Event {
         kind: AddonKind,
         file: String,
     },
+    /// Added or changed.
+    Training(Training),
+    TrainingRemoved(TrainingId),
     /// The state of a download from a search result. [`ModelState::Missing`] after a cancel.
     AddonDownload {
         source: AddonSource,
@@ -258,6 +282,8 @@ pub struct Snapshot {
     pub vram: Option<VramUsage>,
     pub addons: Vec<Addon>,
     pub hosts: Vec<HostInfo>,
+    /// Newest first.
+    pub trainings: Vec<Training>,
     /// Whether the tools for 3D models are installed. The setup installs them.
     pub tools: bool,
 }

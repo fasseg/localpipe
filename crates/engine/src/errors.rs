@@ -14,6 +14,9 @@ const OUT_OF_MEMORY: &[&str] = &[
     "cannot allocate memory",
 ];
 
+/// The exception of our own nodes in `python/nodes`. Its message is a sentence for the user.
+const NODE_PROBLEM: &str = "Problem";
+
 pub fn error(kind: ErrorKind, message: impl Into<String>, detail: Option<String>) -> JobError {
     JobError { kind, message: message.into(), detail }
 }
@@ -74,6 +77,11 @@ pub fn maps_memory_advice(has_smaller: bool) -> &'static str {
     }
 }
 
+/// The same for a training.
+pub const TRAINING_MEMORY_ADVICE: &str = "The graphics card ran out of memory. Close other programs that use it, such as games, and go \
+     on: nothing up to the last saved step is lost. If that does not help, start again with a \
+     smaller picture size.";
+
 /// `failure` is the engine's `execution_error` message.
 pub fn execution(failure: &Value, stage: &str, memory_advice: &str) -> JobError {
     let text = |key: &str| failure[key].as_str().unwrap_or_default().trim();
@@ -85,6 +93,9 @@ pub fn execution(failure: &Value, stage: &str, memory_advice: &str) -> JobError 
 
     if is_out_of_memory(kind) || is_out_of_memory(message) {
         return error(ErrorKind::OutOfMemory, memory_advice, Some(detail));
+    }
+    if kind.rsplit('.').next() == Some(NODE_PROBLEM) && !message.is_empty() {
+        return error(ErrorKind::InvalidWorkflow, message, Some(detail));
     }
     let message = format!(
         "Something went wrong during the step \"{stage}\". Try again with other settings; the \
@@ -139,6 +150,16 @@ mod tests {
         assert_eq!(error.kind, ErrorKind::Other);
         assert!(error.message.contains("\"Generate image\""));
         assert_eq!(error.detail.unwrap(), "KSampler: ValueError: bad value\n\nline 1\nline 2");
+    }
+
+    #[test]
+    fn our_own_nodes_speak_to_the_user() {
+        let failure = json!({"node_type": "LocalpipeTrainLora", "traceback": [],
+            "exception_type": "/usr/share/localpipe/python/nodes/localpipe_nodes.shared.Problem",
+            "exception_message": "The picture \"inputs/1.png\" is missing.\n"});
+        let error = execution(&failure, "Train", "");
+        assert_eq!(error.kind, ErrorKind::InvalidWorkflow);
+        assert_eq!(error.message, "The picture \"inputs/1.png\" is missing.");
     }
 
     #[test]

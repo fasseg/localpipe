@@ -301,6 +301,30 @@ async fn a_character_gets_a_skeleton_and_can_be_corrected() {
         assert_eq!(images(&seen), 2);
     }
 
+    // It can do the usual things, and shows what they look like.
+    let notes = || std::fs::read_to_string(folder.join("README.txt")).unwrap();
+    assert_eq!(notes(), "Movements: idle, walk, run\n");
+    let look = |more: Value| {
+        let mut asked = json!({ "result": character });
+        asked.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        asked
+    };
+    let seen = bench.result("look", look(json!({ "movement": "dance" }))).await;
+    assert!(seen.is_error == Some(true) || images(&seen) == 1);
+    let both = look(json!({ "movement": "dance", "pose": "squat" }));
+    assert!(bench.mistake("look", both).await.contains("not both"));
+    let unknown = bench.mistake("look", look(json!({ "movement": "fly" }))).await;
+    assert!(
+        unknown.contains("no movement \"fly\"") && unknown.contains("crouch_walk"),
+        "{unknown}"
+    );
+    let mut export = look(json!({ "engine": "unity", "folder": "Assets/People", "replace": true }));
+    export["movements"] = json!(["punch", "swim"]);
+    bench.call("export_asset", export.clone()).await;
+    assert_eq!(notes(), "Movements: punch, swim\n");
+    export["movements"] = json!(["fly"]);
+    assert!(bench.mistake("export_asset", export).await.contains("no movement"));
+
     // Only what is given changes.
     let ready = id(&made, "prepared_model");
     let again = json!({ "model": ready, "size_metres": 2.1, "turn": 90 });
@@ -594,7 +618,13 @@ async fn mistakes_are_explained() {
             json!({ "description": "x", "surface": "rock", "keep_photo": true }),
             "together with `picture`",
         ),
-        ("look", json!({ "result": picture, "pose": "walk" }), "`add_skeleton`"),
+        (
+            "make_game_asset",
+            json!({ "description": "x", "movements": ["walk"] }),
+            "Only a `character`",
+        ),
+        ("look", json!({ "result": picture, "pose": "squat" }), "`add_skeleton`"),
+        ("look", json!({ "result": picture, "movement": "walk" }), "`add_skeleton`"),
         ("list_results", json!({ "limit": 0 }), "`limit`"),
         ("cancel", json!({ "work": "w1" }), "no work w1"),
     ];
@@ -655,8 +685,105 @@ async fn what_is_missing_is_said_before_anything_is_made() {
     let count = overview["missing_models"].as_array().unwrap().len();
     assert_eq!(count, missing.len() - 1, "a spare model is not missed");
     assert!(!overview["loras"].as_array().unwrap().is_empty());
+    assert!(words(&overview["movements"][0]).starts_with("Standing: idle, "));
 
     // Without the usual model, one that is there makes the picture.
     let made = bench.call("make_pictures", json!({ "description": "a barrel" })).await;
     assert_eq!(made["status"], "finished");
+}
+
+/// The status line of the answer to a request that begins a session.
+async fn knock(url: &str, key: Option<&str>) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let address = url.strip_prefix("http://").and_then(|url| url.strip_suffix("/mcp")).unwrap();
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": { "name": "claude-code", "version": "2.2.0" } } })
+    .to_string();
+    let key = key.map(|key| format!("Authorization: Bearer {key}\r\n")).unwrap_or_default();
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let head = format!(
+        "POST /mcp HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\n\
+         Accept: application/json, text/event-stream\r\n{key}Content-Length: {}\r\n\r\n",
+        body.len()
+    );
+    stream.write_all((head + &body).as_bytes()).await.unwrap();
+    let mut answer = [0; 64];
+    let count = stream.read(&mut answer).await.unwrap();
+    String::from_utf8_lossy(&answer[..count]).lines().next().unwrap_or_default().to_owned()
+}
+
+#[tokio::test]
+async fn the_open_app_listens_for_other_computers() {
+    use super::remote::{self, Status, Wanted};
+    use iced::futures::StreamExt;
+
+    let data = demo::create_project().unwrap();
+    let game = tempfile::tempdir().unwrap();
+    let paths = ProjectPaths::new(data.path());
+    let wanted = |folder: PathBuf, address: &str| Wanted {
+        paths: paths.clone(),
+        address: address.parse().unwrap(),
+        folder: Some(folder),
+    };
+    let mut listening = Box::pin(remote::listen(wanted(game.path().into(), "127.0.0.1:0")));
+    assert_eq!(listening.next().await, Some(Status::Starting));
+    let Some(Status::Open(door)) = listening.next().await else { panic!("it does not listen") };
+    // The stream does the work, so it has to be asked for more meanwhile.
+    let serving = tokio::spawn(async move { listening.next().await });
+    assert!(knock(&door.url, None).await.contains(" 401 "));
+    assert!(knock(&door.url, Some("wrong")).await.contains(" 401 "));
+    assert!(knock(&door.url, Some(&door.key.0)).await.contains(" 200 "));
+
+    // As if the user had switched it off: the address is free again.
+    serving.abort();
+    let _ = serving.await;
+    let address = door.url.replace("http://", "").replace("/mcp", "");
+    let mut again = Box::pin(remote::listen(wanted(game.path().into(), &address)));
+    assert_eq!(again.next().await, Some(Status::Starting));
+    assert_eq!(again.next().await, Some(Status::Open(door)), "with the same key");
+
+    // What cannot work is a sentence for the Settings page.
+    let gone = wanted(game.path().join("gone"), "127.0.0.1:0");
+    let told: Vec<Status> = remote::listen(gone).collect().await;
+    let [Status::Starting, Status::Failed(problem)] = &told[..] else { panic!("{told:?}") };
+    assert!(problem.contains("gone") && problem.ends_with('.'), "{problem}");
+}
+
+#[tokio::test]
+async fn a_training_of_the_user_is_waited_for_and_never_shown_as_a_result() {
+    use lp_core::training::Stage;
+    let slow = Ready { tick: Duration::from_millis(15), missing: &["z-image-base-int8"], ..READY };
+    let bench = Bench::with(slow).await;
+    let submit = async |specs| match bench.library.ask(Ask::Submit(specs)).await.unwrap() {
+        Heard::Submitted(ids) => ids,
+        other => panic!("{other:?}"),
+    };
+    let training = lp_core::Training { id: 1, ..demo::training::example() };
+    let stage = Stage { run: 1, step: 600 };
+    let test = submit(vec![training.test(Some(stage)).remove(0)]).await[0];
+    let made = bench.picture().await;
+    let listed = bench.call("list_results", json!({ "limit": 5 })).await;
+    let ids: Vec<i64> =
+        listed["results"].as_array().unwrap().iter().map(|it| it["id"].as_i64().unwrap()).collect();
+    assert_eq!(ids, [made], "{listed}");
+    let mistake = bench.mistake("look", json!({ "result": test })).await;
+    assert!(mistake.contains("no result to use"), "{mistake}");
+
+    let run = submit(vec![training.train().unwrap()]).await[0];
+    let asked = json!({ "description": "a barrel", "wait_seconds": 1 });
+    let waiting = bench.call("make_pictures", asked).await;
+    let progress = words(&waiting["progress"]);
+    for part in ["the user is training a LoRA", "takes a while", "only the user can pause"] {
+        assert!(progress.contains(part), "{waiting}");
+    }
+    let overview = bench.call("overview", json!({})).await;
+    let working = words(&overview["working"][0]);
+    assert!(working.starts_with("Mira (the user trains a LoRA"), "{working}");
+    assert_eq!(overview["missing_models"], json!([]), "agents cannot train");
+
+    // The user pauses it.
+    assert_eq!(bench.library.ask(Ask::Cancel(run)).await.unwrap(), Heard::Done);
+    let done = bench.call("wait", json!({ "work": waiting["work"] })).await;
+    assert_eq!(done["status"], "finished", "{done}");
 }

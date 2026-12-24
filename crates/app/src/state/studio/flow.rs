@@ -78,7 +78,8 @@ impl State {
             Message::Skeleton(message) => self.update_skeleton(message),
             Message::Guessed(path, guess) => self.joints_guessed(&path, guess),
             Message::MoveJoints => self.move_joints(),
-            Message::Pose(pose) => self.strike(pose),
+            Message::Acts(kind) => studio.acts = kind,
+            Message::Act(act) => self.play(act),
             Message::Frame(now) => self.next_frame(now),
             Message::WithSkeleton(with) => studio.with_skeleton = with,
 

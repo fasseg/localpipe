@@ -300,12 +300,10 @@ pub enum Pose {
     Squat,
     Kick,
     Twist,
-    /// Walks on the spot.
-    Walk,
 }
 
 impl Pose {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::Rest,
         Self::ArmsDown,
         Self::ArmsUp,
@@ -313,16 +311,10 @@ impl Pose {
         Self::Squat,
         Self::Kick,
         Self::Twist,
-        Self::Walk,
     ];
 
-    /// Whether it changes with the time.
-    pub fn moves(self) -> bool {
-        self == Self::Walk
-    }
-
-    /// The moves after some seconds, parents first and at most one for every bone.
-    pub fn at(self, seconds: f32) -> Vec<(Bone, Move)> {
+    /// Parents first, and at most one for every bone.
+    pub fn moves(self) -> Vec<(Bone, Move)> {
         use Move::{Point, Turn};
         const RIGHT_TO_LEFT: [f32; 3] = [1.0, 0.0, 0.0];
         const UP: [f32; 3] = [0.0, 1.0, 0.0];
@@ -367,23 +359,6 @@ impl Pose {
                 moves.push((Bone::UpperChest, Turn(UP, 12.0)));
                 moves.push((Bone::Neck, Turn(UP, 14.0)));
                 moves.push((Bone::Head, Turn(UP, 18.0)));
-            }
-            Self::Walk => {
-                let phase = seconds * std::f32::consts::TAU / 1.1;
-                moves.push((Bone::Spine, Turn(UP, 5.0 * phase.sin())));
-                for (side, left) in [(0, 1.0), (8, -1.0)] {
-                    let bone = |bone: Bone| Bone::ALL[bone as usize + side];
-                    // Positive while this leg is in front.
-                    let swing = left * phase.sin();
-                    // Bends while the leg comes forward.
-                    let bend = (left * phase.cos()).max(0.0) * 0.9 + 0.08;
-                    moves.push((bone(Bone::LeftUpperArm), Point([0.3 * left, -1.0, -0.4 * swing])));
-                    let hand = Point([0.14 * left, -1.0, 0.3 - 0.35 * swing]);
-                    moves.push((bone(Bone::LeftLowerArm), hand));
-                    let thigh = 0.42 * swing + 0.3 * bend;
-                    moves.push((bone(Bone::LeftUpperLeg), Point([0.04 * left, -1.0, thigh])));
-                    moves.push((bone(Bone::LeftLowerLeg), Point([0.0, -1.0, thigh - 1.1 * bend])));
-                }
             }
         }
         moves.sort_by_key(|(bone, _)| *bone);
@@ -444,9 +419,9 @@ mod tests {
     #[test]
     fn a_pose_moves_every_bone_once() {
         for pose in Pose::ALL {
-            let moves = pose.at(0.4);
+            let moves = pose.moves();
             assert!(moves.windows(2).all(|pair| pair[0].0 < pair[1].0), "{pose:?}: {moves:?}");
-            assert_eq!(pose.moves(), moves != pose.at(0.7), "{pose:?}");
+            assert_eq!(pose == Pose::Rest, moves.is_empty(), "{pose:?}");
         }
     }
 }

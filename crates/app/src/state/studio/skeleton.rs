@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use lp_core::rig::{Joint, Joints, Pose};
+use lp_core::movement::Act;
+use lp_core::rig::{Joint, Joints};
 use lp_core::{Job, JobId, ParamValue};
 use lp_viewport::{Guess, JointEvent, Model, Shading, Side, View};
 
@@ -209,11 +210,11 @@ impl PartialEq for Loaded {
     }
 }
 
-/// A pose of the character on the stage.
+/// What the character on the stage does.
 #[derive(Debug, Clone, Copy)]
 pub struct Posed {
     job: JobId,
-    pose: Pose,
+    act: Act,
     since: Option<Instant>,
     /// Seconds.
     time: f32,
@@ -317,13 +318,13 @@ impl State {
         }
     }
 
-    // --- Poses ---
+    // --- Poses and movements ---
 
-    /// The pose of the character on the stage. `None` if something else is there.
-    pub fn stage_pose(&self) -> Option<Pose> {
+    /// What the character on the stage does. `None` if something else is there.
+    pub fn stage_act(&self) -> Option<Act> {
         let job = self.studio.shown.filter(|_| self.shows_character())?;
         let posed = self.studio.posed.filter(|posed| posed.job == job);
-        Some(posed.map_or(Pose::Rest, |posed| posed.pose))
+        Some(posed.map(|posed| posed.act).unwrap_or_default())
     }
 
     fn shows_character(&self) -> bool {
@@ -331,9 +332,9 @@ impl State {
         job.and_then(Asset::of).is_some_and(|asset| asset.is_rigged())
     }
 
-    pub(super) fn strike(&mut self, pose: Pose) {
+    pub(super) fn play(&mut self, act: Act) {
         if let Some(job) = self.studio.shown.filter(|_| self.shows_character()) {
-            self.studio.posed = Some(Posed { job, pose, since: None, time: 0.0 });
+            self.studio.posed = Some(Posed { job, act, since: None, time: 0.0 });
             // A view that the user has chosen stays.
             if self.studio.camera == self.studio.camera.fitted() {
                 self.fit_model();
@@ -343,7 +344,7 @@ impl State {
 
     /// Shows the whole model, with raised arms if it is in a pose.
     pub(super) fn fit_model(&mut self) {
-        let posed = self.stage_pose().is_some_and(|pose| pose != Pose::Rest);
+        let posed = self.stage_act().is_some_and(|act| !act.is_rest());
         let camera = self.studio.camera;
         self.studio.camera = if posed { camera.fitted_for_poses() } else { camera.fitted() };
     }
@@ -357,9 +358,9 @@ impl State {
 
     /// How the model on the stage is drawn.
     pub fn posed_view(&self) -> View {
-        let pose = self.stage_pose().unwrap_or_default();
+        let act = self.stage_act().unwrap_or_default();
         let time = self.studio.posed.map_or(0.0, |posed| posed.time);
-        View { pose, time, ..self.studio.view }
+        View { act, time, ..self.studio.view }
     }
 
     /// Whether something on the stage moves by itself.
@@ -367,7 +368,7 @@ impl State {
         self.page == Page::Studio
             && self.studio.step >= Step::Model
             && self.compare.is_none()
-            && self.stage_pose().is_some_and(Pose::moves)
+            && self.stage_act().is_some_and(Act::moves)
             && self.studio_failure().is_none()
             && self.stage_model().is_some_and(|(_, is_current)| is_current)
     }

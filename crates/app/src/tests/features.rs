@@ -8,9 +8,11 @@ use lp_core::online::{CATALOG_HOST, OnlineCursor, OnlinePage};
 use lp_core::{AddonKind, Family, OnlineModel, ParamValue, Secret};
 
 use super::*;
+use crate::mcp::remote::{Door, Status};
 use crate::state::actions::{self, Action, On};
 use crate::state::create::{Blocked, LoraState, Measured, Message as Edit, Shown, Source};
 use crate::state::online;
+use crate::state::remote_agents::Message as Remote;
 use crate::state::workflow::{self, Base, Task, Use};
 use crate::state::{Dialog, Menu, Page, Press, addons as files, compare, hosts, library, mask};
 
@@ -407,6 +409,36 @@ fn a_preset_changes_text_and_size() {
     let spec = enqueued(ui.send(Message::Generate)).remove(0);
     let ParamValue::Text(negative) = &spec.params["negative"] else { panic!() };
     assert!(negative.starts_with("fog, "));
+}
+
+/// Otherwise a new prompt seems to have no effect, because the old settings are still at work.
+#[test]
+fn what_is_used_besides_the_prompt_is_shown_and_can_be_cleared() {
+    let mut ui = studio();
+    assert_eq!(ui.state.create.extras(ui.state.known()), Vec::<String>::new());
+    assert!(!ui.shows("Clear"));
+
+    ui.send(create(Edit::Preset(Some("character-sheet".into()))));
+    ui.send(create(Edit::AddLora(WATERCOLOUR.into())));
+    ui.send(create(Edit::Seed("42".into())));
+    let with_picture = act(Action::Start(Use::Change), 1);
+    ui.send(with_picture);
+    let expected = ["preset Character for 3D", "1 picture", "1 LoRA", "fixed seed"];
+    assert_eq!(ui.state.create.extras(ui.state.known()), expected);
+    assert!(ui.shows("Also used: preset Character for 3D, 1 picture, 1 LoRA, fixed seed"));
+
+    ui.write_prompt("a woman");
+    ui.click("Clear");
+    assert!(ui.state.create.extras(ui.state.known()).is_empty());
+    let spec = enqueued(ui.send(Message::Generate)).remove(0);
+    assert_eq!(
+        (spec.workflow.as_str(), spec.preset, spec.written_prompt),
+        ("text_to_image", None, None)
+    );
+    assert_eq!(spec.params["prompt"], ParamValue::Text("a woman".into()));
+    assert_ne!(spec.params["seed"], ParamValue::Int(42));
+    assert!(spec.loras.is_empty());
+    assert_eq!(ui.state.create.loras.len(), 1, "it is switched off, but still in the list");
 }
 
 #[test]
@@ -975,4 +1007,48 @@ fn work_for_agents_is_marked_and_can_be_switched_off() {
     let off = ui.send(Message::SaveSettings(Settings { agents: false, ..settings }));
     assert!(matches!(&commands(off)[..], [Command::UpdateSettings(new)] if !new.agents));
     assert!(ui.shows("claude mcp add"));
+}
+
+#[test]
+fn agents_on_other_computers_connect_as_the_user_has_chosen() {
+    let change = |change| Message::RemoteAgents(change);
+    let mut ui = Ui::ready(vec![]);
+    ui.send(Message::Go(Page::Settings));
+    assert_eq!(ui.state.remote_agents(), None, "off until the user wants it");
+    assert!(ui.shows("Let agents on other computers connect") && !ui.shows("Address"));
+
+    let on = commands(ui.send(change(Remote::Enable(true))));
+    assert!(matches!(&on[..], [Command::UpdateSettings(new)] if new.remote_agents.enabled));
+    let wanted = ui.state.remote_agents().unwrap();
+    assert_eq!((wanted.address.to_string().as_str(), wanted.folder), ("0.0.0.0:7420", None));
+    assert!(ui.shows("Getting ready"));
+
+    let door = Door { url: "http://192.168.1.5:7420/mcp".into(), key: Secret("k".repeat(64)) };
+    ui.send(change(Remote::Is(Status::Open(door.clone()))));
+    assert!(ui.shows("Connect Claude Code on the other computer"));
+    assert!(ui.shows("http://192.168.1.5:7420/mcp") && !ui.shows(&door.key.0));
+    let copied = ui.send(change(Remote::CopyCommand));
+    assert!(matches!(&copied[..], [Effect::Copy(text)] if text.contains(&door.key.0)));
+
+    // Half an address is neither used nor saved.
+    for wrong in ["192.168.1.5", "0.0.0.0:0", "a:7420", ""] {
+        assert!(ui.send(change(Remote::Address(wrong.into()))).is_empty());
+        assert!(ui.send(change(Remote::SaveAddress)).is_empty(), "{wrong}");
+        assert!(ui.shows("Enter an address and a port"));
+    }
+    ui.send(change(Remote::Address(" 192.168.1.5:9000 ".into())));
+    assert_eq!(commands(ui.send(change(Remote::SaveAddress))).len(), 1);
+    ui.send(change(Remote::Folder(Some("/home/me/game".into()))));
+    let wanted = ui.state.remote_agents().unwrap();
+    assert_eq!(wanted.address.to_string(), "192.168.1.5:9000");
+    assert_eq!(wanted.folder, Some("/home/me/game".into()));
+    assert!(ui.shows("Getting ready"), "the old command is not valid any more");
+    ui.send(change(Remote::Is(Status::Failed("Another program uses it.".into()))));
+    assert!(ui.shows("Another program uses it."));
+
+    // Switching off all agents counts for these too.
+    let settings = Settings { agents: false, ..ui.state.settings.clone() };
+    ui.send(Message::SaveSettings(settings));
+    assert_eq!(ui.state.remote_agents(), None);
+    assert!(!ui.shows("Let agents on other computers connect"));
 }

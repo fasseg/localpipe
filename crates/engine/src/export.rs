@@ -10,7 +10,7 @@ use lp_core::api::Export;
 use lp_core::asset::PREPARE;
 use lp_core::material::{FINISH, PIECES};
 use lp_core::rig::RIG;
-use lp_core::{ExportProfile, ProjectPaths};
+use lp_core::{ExportProfile, Movement, ProjectPaths};
 use serde::Serialize;
 use tokio::sync::{Mutex, watch};
 
@@ -29,6 +29,8 @@ pub enum Source {
     /// A model with a skeleton.
     Character {
         model: PathBuf,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        movements: Option<Movements>,
     },
     Material {
         base_color: PathBuf,
@@ -41,6 +43,35 @@ pub enum Source {
         model: PathBuf,
         grid: f64,
     },
+}
+
+/// What a character is able to do in the game.
+#[derive(Debug, Serialize)]
+pub struct Movements {
+    /// Holds the movements under their ids.
+    file: PathBuf,
+    list: Vec<Listed>,
+}
+
+#[derive(Debug, Serialize)]
+struct Listed {
+    id: &'static str,
+    name: &'static str,
+    loops: bool,
+}
+
+impl Movements {
+    /// `None` without any. The error is the first id that no movement has.
+    pub fn new(paths: &ProjectPaths, ids: &[String]) -> Result<Option<Self>, String> {
+        let mut list: Vec<Listed> = Vec::new();
+        for id in ids {
+            let Movement { id, name, loops, .. } = Movement::find(id).ok_or(id)?;
+            if !list.iter().any(|other| other.id == id) {
+                list.push(Listed { id, name, loops: *loops });
+            }
+        }
+        Ok((!list.is_empty()).then(|| Self { file: paths.movements_file(), list }))
+    }
 }
 
 impl Source {
@@ -246,6 +277,25 @@ mod tests {
                 "name": "house", "profile": "unity"})
         );
         assert_eq!(source.tool(), "export_pieces");
+    }
+
+    #[test]
+    fn a_character_gets_the_movements_that_were_chosen() {
+        let paths = ProjectPaths::new("/app");
+        let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+        let request = |chosen: &[&str]| {
+            let movements = Movements::new(&paths, &ids(chosen)).unwrap();
+            serde_json::to_value(Source::Character { model: "/a.glb".into(), movements }).unwrap()
+        };
+        assert_eq!(request(&[]), serde_json::json!({"model": "/a.glb"}));
+        assert_eq!(
+            request(&["walk", "punch", "walk"]),
+            serde_json::json!({"model": "/a.glb", "movements": {
+                "file": "/app/movements/movements.glb",
+                "list": [{"id": "walk", "name": "Walk", "loops": true},
+                    {"id": "punch", "name": "Punch: left hand", "loops": false}]}})
+        );
+        assert_eq!(Movements::new(&paths, &ids(&["walk", "fly"])).unwrap_err(), "fly");
     }
 
     #[test]

@@ -521,7 +521,8 @@ mod tests {
 
     use super::*;
     use crate::tests::plain_ball;
-    use lp_core::rig::{Joints, Pose};
+    use lp_core::Movement;
+    use lp_core::rig::Joints;
 
     /// The frames of a page that the renderer of a window is given, one after the other.
     struct Window {
@@ -690,7 +691,8 @@ mod tests {
         }
         // A character that walks: new bones for every frame, at sixty frames a second.
         let walk = |window: &mut Window, frame: u32| {
-            window.view = View { pose: Pose::Walk, time: frame as f32 / 60.0, ..View::default() };
+            let act = Movement::find("walk").unwrap().into();
+            window.view = View { act, time: frame as f32 / 60.0, ..View::default() };
         };
         let (each, busy) = stopwatch(&mut window, &shown, &device, walk);
         eprintln!("walking {each:.2?} a frame, {busy:.2?} of it on the thread of the window");

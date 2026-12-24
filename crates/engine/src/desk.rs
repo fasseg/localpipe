@@ -198,9 +198,16 @@ impl Desk {
                 let folder = folder.display();
                 reply.send(Answer::Refused(format!("{folder} is not a complete path.")));
             }
-            Ask::Export { job, profile, folder, replace } => {
+            Ask::Export { job, profile, folder, movements, replace } => {
                 self.exports.push(reply.pending());
-                self.command(Command::ExportForAgent { job, profile, folder, replace, reply });
+                self.command(Command::ExportForAgent {
+                    job,
+                    profile,
+                    folder,
+                    movements,
+                    replace,
+                    reply,
+                });
             }
             // The host decides about this before it comes here.
             Ask::GiveWay => reply.send(Answer::Refused(ALREADY_RUNNING.into())),

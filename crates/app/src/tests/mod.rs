@@ -12,6 +12,8 @@ mod skeleton;
 mod skeleton_screens;
 mod studio;
 mod studio_screens;
+mod training;
+mod training_screens;
 
 use std::path::Path;
 use std::sync::Once;
@@ -26,6 +28,7 @@ use lp_core::{
     Settings,
 };
 
+use crate::demo::training::{example_picture, test_picture};
 use crate::demo::{Thing, cut_out, scene, shop};
 use crate::effects::to_handle;
 use crate::state::create::Known;
@@ -129,6 +132,11 @@ impl Ui {
             Key::Cover { model, .. } => (model, Quality::Thumbnail),
             Key::Web(_) => panic!("{key:?} is not a file"),
         };
+        let side = if quality == Quality::Full { 1024 } else { 200 };
+        let file = path.strip_prefix(self.state.paths.library()).unwrap_or(path);
+        if let Some(picture) = example_picture(&file.to_string_lossy(), side) {
+            return Picture { handle: to_handle(picture.into()), _allocation: None };
+        }
         let mut jobs = self.state.jobs.iter();
         let made = |job: &&Job| job.outputs.iter().any(|file| self.state.absolute(file) == *path);
         match jobs.find(made) {
@@ -142,6 +150,11 @@ impl Ui {
                 let thing = Thing::new(kind, object_seed(&self.state, job));
                 let image = cut_out(&thing.picture(side, side, 0.0));
                 Picture { handle: to_handle(image.into()), _allocation: None }
+            }
+            Some(job) if job.spec.training.is_some() => {
+                let training = job.spec.training.and_then(|id| self.state.training.get(id));
+                let picture = test_picture(training.unwrap(), job, side);
+                Picture { handle: to_handle(picture.into()), _allocation: None }
             }
             Some(job) => picture(job, quality, 0.0),
             None => invented(&path.to_string_lossy()),
@@ -239,7 +252,18 @@ fn snapshot(
         .then_some(VramUsage { used: 11_400_000_000, total: 16 << 30 });
     let (setup, settings) = (SetupState::Idle, Settings::default());
     let hosts = shop::hosts();
-    Snapshot { engine, setup, jobs, models, settings, vram, addons, hosts, tools: true }
+    Snapshot {
+        engine,
+        setup,
+        jobs,
+        models,
+        settings,
+        vram,
+        addons,
+        hosts,
+        trainings: vec![],
+        tools: true,
+    }
 }
 
 pub fn addons() -> Vec<Addon> {

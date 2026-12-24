@@ -54,11 +54,14 @@ Uninstalling the package leaves your data where it is.
 | `crates/viewport` | 3D viewer |
 | `crates/app` | User interface |
 | `packaging` | Package for Arch Linux |
+| `movements` | What characters can do. In the public domain (CC0). |
 | `python/tools` | Makes 3D models, characters, materials and building pieces ready for games and exports them, mostly with Blender's Python module |
+| `python/nodes` | Our own steps for the engine: train a LoRA, describe pictures |
 | `workflows`, `catalog.toml`, `presets.toml` | Engine graphs, downloadable models, prompt presets |
-| `library` | Your images and the job database. Back this up. |
-| `runtime`, `models` | Engine, caches and model files. Can be downloaded again. |
+| `library` | Your images, trainings and the job database. Back this up. |
+| `runtime`, `models` | Engine, caches and model files. Can be downloaded again, except LoRAs that you made yourself: they are in `models/loras`. |
 | `runtime/keys.json` | Your Hugging Face and Civitai keys. Only you can read it. Do not share it. |
+| `runtime/agents.key` | The key for agents on other computers. Only you can read it. |
 
 ## Images
 
@@ -75,6 +78,33 @@ Times are for 1024 x 1024 on an RX 7800 XT, after the first picture.
 
 A LoRA only works with the model family it was made for. The LoRAs page finds them on Civitai and
 other sites with the same interface; many newer files there need a free API key (Settings).
+
+What stays from one picture to the next, such as a preset, a LoRA, a starting picture or a fixed seed,
+is listed above the Generate button. "Clear" switches it off.
+
+## Your own LoRA
+
+A LoRA teaches Z-Image-Turbo a character, an object or a style from your own pictures. On the page
+LoRAs, open "Make your own":
+
+1. **Pictures**: 10 to 30 are good, at least 5 are needed. Different views, places and light help more
+   than many similar pictures. Text files with the same names become the descriptions.
+2. **Descriptions**: choose a made-up word that will switch the LoRA on, and let Qwen3-VL write what is on
+   each picture. Correct what is wrong. Leave out what should always be the same, such as the face, or
+   clothes that belong to the character.
+3. **Training**: it takes the whole graphics card, so other pictures wait. Pause it at any time. After
+   a pause, a crash or closing the app it goes on from the last saved step.
+4. **Compare and keep**: the app makes the same test pictures with every saved version and without the LoRA. Keep
+   the best one. Later versions are not always better: they can copy your pictures too closely.
+
+| Training | Pictures | Steps | Time on an RX 7800 XT |
+|---|---|---|---|
+| Normal | 512 x 512 | 600 | 13 min |
+| Thorough, finer detail | 768 x 768 | 900 | 43 min |
+
+It needs 16 GB of graphics memory and two more models: Z-Image (6.2 GB) and, for the descriptions,
+Qwen3-VL (9.4 GB, shared with Qwen-Image-2.1). Use only pictures that you may use, and ask people before
+you train their face.
 
 ## 3D models
 
@@ -123,9 +153,9 @@ Unreal exports follow the documentation of these engines but were not opened in 
 Choose "Character" in the first step. The picture then shows the whole body with the arms held away,
 which matters more for a good skeleton than anything else. The step Skeleton finds 18 joints by
 itself. Drag the rings that are not in the middle of a joint, from the front and from the side; hold
-Ctrl to move one freely. Then try the eight poses below the character.
+Ctrl to move one freely. Then try the poses and movements below the character.
 
-![The step Skeleton: a character in one of the poses](docs/screenshots/character.png)
+![The step Skeleton: a character runs](docs/screenshots/character.png)
 
 | "How it bends" | For |
 |---|---|
@@ -136,12 +166,24 @@ Ctrl to move one freely. Then try the eight poses below the character.
 The skeleton has 23 bones with the names that Godot and Unity use for people, so animations made for
 other characters fit. It has no fingers and no face.
 
+### Movements
+
+Every character can play 54 movements: standing, walking, jumping, sitting, fighting, working and
+others. Click one below the character to watch it, and switch on "Export this movement" to take it
+along. The step Export lists your choice. A new installation begins with idle, walk and run.
+
+The movements stay in place, so your game moves the character, also upwards in a jump. They are
+fitted to the size of each character. Hands have no fingers and do not hold anything.
+
+They come from the Universal Animation Library by [Quaternius](https://quaternius.com) and are in the
+public domain (CC0), so you may use them in any game. See [movements/README.md](movements/README.md).
+
 | Export | Content |
 |---|---|
-| Godot | GLB, and import settings that tell Godot which bone is which |
-| Unity | FBX for "Humanoid", textures, `README.txt` |
-| Unreal Engine | FBX with the bone names of the mannequin, textures, `README.txt` |
-| Blender | GLB with bones named `.L` and `.R` |
+| Godot | GLB with the movements, and import settings that tell Godot which bone is which |
+| Unity | FBX for "Humanoid" with the movements, textures, `README.txt` |
+| Unreal Engine | FBX with the bone names of the mannequin, one more FBX for each movement, textures, `README.txt` |
+| Blender | GLB with the movements and bones named `.L` and `.R` |
 
 A long robe or a cape follows the legs and stretches in a high kick. Hands that touch the body stick
 to it; make such a character again with its arms further away. The Godot export was tested in Godot
@@ -205,17 +247,42 @@ for what you need, for example "make an ammunition crate, 80 cm long, and put it
   choose other folders. They cannot delete results, change settings, download models or see your keys.
 - "Agents" on the Settings page switches all of this off.
 
+### Agents on other computers
+
+Switch on "Let agents on other computers connect" on the Settings page and choose the folder that they
+can use. The page then shows the command for Claude Code on the other computer; the button next to it
+copies the command with the key. localpipe listens only while the app is open.
+
+Without the app, for example on a computer without a screen, this does the same:
+
+    localpipe mcp --listen 0.0.0.0:7420 --folder /path/to/the/project
+
+`0.0.0.0` stands for all networks of the computer. Use one of its addresses instead to listen only
+there. The port 7420 may have to be opened in the firewall.
+
+- Everybody needs the key in `runtime/agents.key`. To lock all of them out, delete that file and switch
+  the setting off and on again. localpipe then makes a new key.
+- **The connection is not encrypted.** Whoever can read the traffic of the network can read the key,
+  too. Use it only in a network that you trust, never on the open internet.
+- Encrypted, and without a listener, it works through SSH. Run this on the other computer:
+
+      claude mcp add --scope user localpipe -- ssh USER@HOST localpipe mcp --folder /path/to/the/project
+
+- In both cases the files are written on the computer of localpipe. Share the folder of the project
+  between the computers, or copy the files.
+
 ## Tests
 
     cargo test --workspace
     uv pip install --python runtime/venv-tools/bin/python pytest==9.2.0
     runtime/venv-tools/bin/python -m pytest python/tests
+    runtime/venv-engine/bin/python -m unittest discover -s python/tests -p test_nodes.py
 
 These need the GPU and a project folder with a temporary `library` (links to the rest are fine):
 
     LOCALPIPE_LIVE_ROOT=<folder> LOCALPIPE_SCREENS=<folder> LOCALPIPE_PHOTO=<picture> \
         cargo test -p localpipe -- --ignored live
-    cargo run -p lp-engine --example gpu_check -- <folder> [run|kill|crash|download ID|model IMAGE|prepare GLB FOLDER|material FOLDER [2k]|character NAME PROMPT]
+    cargo run -p lp-engine --example gpu_check -- <folder> [run|kill|crash|download ID|model IMAGE|prepare GLB FOLDER|material FOLDER [2k]|training FOLDER TRIGGER [STEPS]|character NAME PROMPT]
 
 ## Licence
 
@@ -228,6 +295,8 @@ This licence does not cover what you make with the app. You can use your picture
 materials in any game, also in one that is sold or closed, if the licence of the model that made them
 allows it.
 
+The movements in `movements` are not under this licence. They are in the public domain (CC0).
+
 The setup downloads the engine (ComfyUI, GPL-3.0) and Blender's Python module (GPL-3.0). The models
 are not part of this project either and have licences of their own. This is what `catalog.toml` says
 about them; read the licence on the model's page before you sell something.
@@ -235,6 +304,8 @@ about them; read the licence on the model's page before you sell something.
 | Model | Licence | Commercial use |
 |---|---|---|
 | Z-Image-Turbo | Apache-2.0 | Yes |
+| Z-Image | Apache-2.0 | Yes |
+| Qwen3-VL | Apache-2.0 | Yes |
 | BiRefNet | MIT | Yes |
 | TRELLIS.2 | MIT (DINOv3 encoder: DINOv3 License) | Yes |
 | Pixal3D | MIT (DINOv3 encoder: DINOv3 License) | Yes |

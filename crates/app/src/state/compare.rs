@@ -1,14 +1,20 @@
 //! Two pictures at the same place and zoom.
 
+use std::borrow::Cow;
+
+use lp_core::JobId;
+
 use super::zoom::Zoom;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shot {
     /// Relative to the library.
     pub path: String,
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     /// `None` for imported pictures, whose size is not known before they are loaded.
     pub size: Option<(u32, u32)>,
+    /// What to say about it instead of how it was made.
+    pub about: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,11 +41,14 @@ pub struct Compare {
     /// Position of the divider as a fraction of the picture's width.
     pub divider: f32,
     pub zoom: Zoom,
+    /// The jobs whose pictures can take part. `None` offers the latest results.
+    pub among: Option<Vec<JobId>>,
 }
 
 impl Compare {
     pub fn new(before: Shot, after: Shot) -> Self {
-        Self { before, after, layout: Layout::Divider, divider: 0.5, zoom: Zoom::default() }
+        let (layout, zoom) = (Layout::Divider, Zoom::default());
+        Self { before, after, layout, divider: 0.5, zoom, among: None }
     }
 
     /// Everything but [`Message::Close`].

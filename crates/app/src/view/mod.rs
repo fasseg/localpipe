@@ -17,6 +17,7 @@ mod sidebar;
 mod steps;
 mod studio;
 mod tools;
+mod training;
 mod working;
 
 use iced::advanced::text::IntoFragment;
@@ -25,6 +26,7 @@ use iced::widget::{Space, column, container, row, stack};
 use iced::{Alignment, Element, Fill};
 use lp_core::Job;
 use lp_core::api::NoticeLevel;
+use lp_core::training::{DESCRIBE, TRAIN};
 use lucide_icons::Icon;
 
 use crate::state::made::is_model;
@@ -57,6 +59,8 @@ pub fn list_id(list: List) -> Id {
         List::Online => Id::new("online list"),
         List::Steps => Id::new("steps"),
         List::MaterialSteps => Id::new("material steps"),
+        List::TrainingSteps => Id::new("training steps"),
+        List::TrainingPictures => Id::new("training pictures"),
     }
 }
 
@@ -185,7 +189,11 @@ fn dropdown<'a>(
 
 /// Stands for the result of a job as long as there is no picture of it.
 fn symbol(job: &Job) -> Icon {
-    special_symbol(job).unwrap_or(Icon::Image)
+    match job.spec.workflow.as_str() {
+        TRAIN => Icon::GraduationCap,
+        DESCRIBE => Icon::ScanText,
+        _ => special_symbol(job).unwrap_or(Icon::Image),
+    }
 }
 
 /// `None` for plain pictures.

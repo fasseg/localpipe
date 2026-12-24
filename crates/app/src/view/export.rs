@@ -2,18 +2,19 @@
 
 use iced::widget::{column, container, row, text::Wrapping};
 use iced::{Alignment, Element, Fill};
-use lp_core::ExportProfile;
+use lp_core::{ExportProfile, Movement};
 use lucide_icons::Icon;
 
 use super::create::section;
 use super::steps::choices;
 use crate::state::export::{ExportState, Message as Edit};
 use crate::state::materials::item::{Item, Kind as Made};
-use crate::state::studio::asset::Asset;
 use crate::state::studio::prepare::{Collision, Prepare};
 use crate::state::{Message, Page, State, studio};
 use crate::theme::{self, color, size, space};
-use crate::widgets::{Kind, action, body, caption, field, icon, icon_button, segmented, soft};
+use crate::widgets::{
+    Kind, action, body, caption, chip, field, icon, icon_button, segmented, soft,
+};
 
 fn edit(message: Edit) -> Message {
     Message::Export(message)
@@ -21,10 +22,10 @@ fn edit(message: Edit) -> Message {
 
 /// What each game engine gets, depending on what is exported.
 fn about(state: &State, profile: ExportProfile) -> &'static str {
-    let job = state.exportable().and_then(|id| state.jobs.get(id));
-    if job.and_then(Asset::of).is_some_and(|asset| asset.is_rigged()) {
-        return character(profile);
+    if state.exports_character() {
+        return character(profile, !state.exports.movements().is_empty());
     }
+    let job = state.exportable().and_then(|id| state.jobs.get(id));
     match job.and_then(Item::of).map(|item| item.kind) {
         Some(Made::Pieces) => pieces(profile),
         Some(_) => material(profile),
@@ -77,21 +78,37 @@ fn without_collision(profile: ExportProfile) -> &'static str {
 }
 
 /// Models with a skeleton have no collision. Every game engine brings a capsule for them.
-fn character(profile: ExportProfile) -> &'static str {
-    match profile {
-        ExportProfile::Godot => {
+fn character(profile: ExportProfile, moves: bool) -> &'static str {
+    match (profile, moves) {
+        (ExportProfile::Godot, true) => {
+            "One GLB with the skeleton and the movements. Godot makes the levels of detail itself. \
+             README.txt explains how to play them."
+        }
+        (ExportProfile::Godot, false) => {
             "One GLB with the skeleton. Godot makes the levels of detail itself. README.txt \
              explains how to use animations with it."
         }
-        ExportProfile::Unity => {
+        (ExportProfile::Unity, true) => {
+            "An FBX with the skeleton, the movements and levels of detail, and the textures. \
+             README.txt explains the few steps in Unity."
+        }
+        (ExportProfile::Unity, false) => {
             "An FBX with the skeleton and levels of detail, and the textures. README.txt explains \
              the few steps in Unity."
         }
-        ExportProfile::Unreal => {
+        (ExportProfile::Unreal, true) => {
+            "An FBX with the skeleton and levels of detail, one more for every movement, and the \
+             textures. README.txt explains the few steps in Unreal."
+        }
+        (ExportProfile::Unreal, false) => {
             "An FBX with the skeleton and levels of detail, and the textures. README.txt explains \
              the few steps in Unreal."
         }
-        ExportProfile::Blender => {
+        (ExportProfile::Blender, true) => {
+            "One GLB with the skeleton, the movements and all levels of detail. Most other \
+             programs open it too."
+        }
+        (ExportProfile::Blender, false) => {
             "One GLB with the skeleton and all levels of detail. Most other programs open it too."
         }
     }
@@ -137,6 +154,34 @@ fn skeleton(state: &State) -> Option<Element<'_, Message>> {
     Some(section("Skeleton", None, segmented(choice, true)))
 }
 
+/// What the character can do in the game. The movements are chosen while they play on the stage.
+fn movements(state: &State) -> Option<Element<'_, Message>> {
+    if !state.exports_character() {
+        return None;
+    }
+    let chosen = state.exports.movements();
+    let count = Movement::all().len();
+    let chips = chosen
+        .iter()
+        .map(|movement| chip(movement.name.as_str(), Some(edit(Edit::Movement(movement, false)))));
+    let chips = row(chips).spacing(space::XS).wrap().vertical_spacing(space::XS);
+    let help = if chosen.is_empty() {
+        "None. Play one below the character to add it."
+    } else {
+        "Click one to take it out. Play others below the character to add them."
+    };
+    let button = |name, all: bool, is_there: bool| {
+        let message = (!is_there).then_some(edit(Edit::Movements(all)));
+        action(Kind::Secondary, name, message).height(32.0).wide()
+    };
+    let buttons =
+        row![button("All", true, chosen.len() == count), button("None", false, chosen.is_empty())];
+    let content =
+        column![(!chosen.is_empty()).then_some(chips), caption(help), buttons.spacing(space::S)];
+    let value = Some(format!("{} of {count}", chosen.len()));
+    Some(section("Movements", value, content.spacing(space::S)))
+}
+
 pub fn view(state: &State) -> Element<'_, Message> {
     let exports = &state.exports;
     let engines = ExportProfile::ALL
@@ -160,6 +205,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let folder = column![folder.align_y(Alignment::Center), caption(help)].spacing(space::S);
     column![
         skeleton(state),
+        movements(state),
         section("Where do you want to use it?", None, engines.spacing(space::S)),
         section("Folder", None, folder)
     ]

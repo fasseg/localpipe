@@ -1,0 +1,437 @@
+# The movements that every character can play, in the order in which the app shows them.
+# The movements themselves are in movements.glb, under the same ids. After a change here, build that
+# file again with scripts/make_movements.py, which also measures `loops` and `seconds`.
+# `loops` is for movements that go on until something else happens, such as walking. Their last frame
+# has the same pose as the first one. A punch can end where it began, too, but happens once.
+
+[[movement]]
+id = "idle"
+name = "Idle"
+group = "Standing"
+loops = true
+seconds = 2.5
+source = "Universal Animation Library: Idle_Loop"
+
+[[movement]]
+id = "talk"
+name = "Talk"
+group = "Standing"
+loops = true
+seconds = 2.933
+source = "Universal Animation Library: Idle_Talking_Loop"
+
+[[movement]]
+id = "arms_folded"
+name = "Stand with folded arms"
+group = "Standing"
+loops = true
+seconds = 2.5
+source = "Universal Animation Library 2: Idle_FoldArms_Loop"
+
+[[movement]]
+id = "crouch"
+name = "Crouch"
+group = "Standing"
+loops = true
+seconds = 2.933
+source = "Universal Animation Library: Crouch_Idle_Loop"
+
+[[movement]]
+id = "shake_head"
+name = "Shake the head"
+group = "Standing"
+loops = true
+seconds = 2.5
+source = "Universal Animation Library 2: Idle_No_Loop"
+
+[[movement]]
+id = "lean_on_railing"
+name = "Lean on a railing"
+group = "Standing"
+loops = true
+seconds = 2.5
+source = "Universal Animation Library 2: Idle_Rail_Loop"
+
+[[movement]]
+id = "call_from_railing"
+name = "Call from a railing"
+group = "Standing"
+loops = false
+seconds = 2.5
+source = "Universal Animation Library 2: Idle_Rail_Call"
+
+[[movement]]
+id = "walk"
+name = "Walk"
+group = "Walking"
+loops = true
+seconds = 1.333
+source = "Universal Animation Library: Walk_Loop"
+
+[[movement]]
+id = "run"
+name = "Run"
+group = "Walking"
+loops = true
+seconds = 0.933
+source = "Universal Animation Library: Jog_Fwd_Loop"
+
+[[movement]]
+id = "sprint"
+name = "Sprint"
+group = "Walking"
+loops = true
+seconds = 0.667
+source = "Universal Animation Library: Sprint_Loop"
+
+[[movement]]
+id = "walk_formal"
+name = "Walk formally"
+group = "Walking"
+loops = true
+seconds = 1.333
+source = "Universal Animation Library: Walk_Formal_Loop"
+
+[[movement]]
+id = "crouch_walk"
+name = "Walk crouched"
+group = "Walking"
+loops = true
+seconds = 2.0
+source = "Universal Animation Library: Crouch_Fwd_Loop"
+
+[[movement]]
+id = "roll"
+name = "Roll forwards"
+group = "Walking"
+loops = false
+seconds = 1.467
+source = "Universal Animation Library: Roll"
+
+[[movement]]
+id = "slide_start"
+name = "Slide: start"
+group = "Walking"
+loops = false
+seconds = 0.833
+source = "Universal Animation Library 2: Slide_Start"
+
+[[movement]]
+id = "slide"
+name = "Slide"
+group = "Walking"
+loops = true
+seconds = 2.0
+source = "Universal Animation Library 2: Slide_Loop"
+
+[[movement]]
+id = "slide_end"
+name = "Slide: end"
+group = "Walking"
+loops = false
+seconds = 0.5
+source = "Universal Animation Library 2: Slide_Exit"
+
+[[movement]]
+id = "jump_start"
+name = "Jump: take off"
+group = "Jumping"
+loops = false
+seconds = 1.333
+source = "Universal Animation Library: Jump_Start"
+
+[[movement]]
+id = "jump_air"
+name = "Jump: in the air"
+group = "Jumping"
+loops = true
+seconds = 2.5
+source = "Universal Animation Library: Jump_Loop"
+
+[[movement]]
+id = "jump_land"
+name = "Jump: land"
+group = "Jumping"
+loops = false
+seconds = 1.267
+source = "Universal Animation Library: Jump_Land"
+
+[[movement]]
+id = "ninja_jump_start"
+name = "Ninja jump: take off"
+group = "Jumping"
+loops = false
+seconds = 0.967
+source = "Universal Animation Library 2: NinjaJump_Start"
+
+[[movement]]
+id = "ninja_jump_air"
+name = "Ninja jump: in the air"
+group = "Jumping"
+loops = true
+seconds = 2.0
+source = "Universal Animation Library 2: NinjaJump_Idle_Loop"
+
+[[movement]]
+id = "ninja_jump_land"
+name = "Ninja jump: land"
+group = "Jumping"
+loops = false
+seconds = 1.267
+source = "Universal Animation Library 2: NinjaJump_Land"
+
+[[movement]]
+id = "climb_ledge"
+name = "Climb onto a ledge"
+group = "Jumping"
+loops = false
+seconds = 0.667
+source = "Universal Animation Library 2: ClimbUp_1m"
+
+[[movement]]
+id = "sit"
+name = "Sit"
+group = "Sitting"
+loops = true
+seconds = 1.667
+source = "Universal Animation Library: Sitting_Idle_Loop"
+
+[[movement]]
+id = "sit_talk"
+name = "Sit and talk"
+group = "Sitting"
+loops = true
+seconds = 2.933
+source = "Universal Animation Library: Sitting_Talking_Loop"
+
+[[movement]]
+id = "sit_down"
+name = "Sit down"
+group = "Sitting"
+loops = false
+seconds = 1.3
+source = "Universal Animation Library: Sitting_Enter"
+
+[[movement]]
+id = "stand_up"
+name = "Stand up"
+group = "Sitting"
+loops = false
+seconds = 1.033
+source = "Universal Animation Library: Sitting_Exit"
+
+[[movement]]
+id = "punch"
+name = "Punch: left hand"
+group = "Fighting"
+loops = false
+seconds = 0.867
+source = "Universal Animation Library: Punch_Jab"
+
+[[movement]]
+id = "punch_cross"
+name = "Punch: right hand"
+group = "Fighting"
+loops = false
+seconds = 1.0
+source = "Universal Animation Library: Punch_Cross"
+
+[[movement]]
+id = "hook"
+name = "Heavy hook"
+group = "Fighting"
+loops = false
+seconds = 0.467
+source = "Universal Animation Library 2: Melee_Hook"
+
+[[movement]]
+id = "hook_recover"
+name = "Heavy hook: back to guard"
+group = "Fighting"
+loops = false
+seconds = 0.6
+source = "Universal Animation Library 2: Melee_Hook_Rec"
+
+[[movement]]
+id = "hit_chest"
+name = "Hit in the chest"
+group = "Fighting"
+loops = false
+seconds = 0.333
+source = "Universal Animation Library: Hit_Chest"
+
+[[movement]]
+id = "hit_head"
+name = "Hit on the head"
+group = "Fighting"
+loops = false
+seconds = 0.433
+source = "Universal Animation Library: Hit_Head"
+
+[[movement]]
+id = "knocked_down"
+name = "Knocked down"
+group = "Fighting"
+loops = false
+seconds = 0.833
+source = "Universal Animation Library 2: Hit_Knockback"
+
+[[movement]]
+id = "get_up"
+name = "Get up from the ground"
+group = "Fighting"
+loops = false
+seconds = 1.533
+source = "Universal Animation Library 2: LayToIdle"
+
+[[movement]]
+id = "die"
+name = "Die"
+group = "Fighting"
+loops = false
+seconds = 2.4
+source = "Universal Animation Library: Death01"
+
+[[movement]]
+id = "throw"
+name = "Throw"
+group = "Fighting"
+loops = false
+seconds = 1.333
+source = "Universal Animation Library 2: OverhandThrow"
+
+[[movement]]
+id = "spell_start"
+name = "Spell: raise the arm"
+group = "Fighting"
+loops = false
+seconds = 0.533
+source = "Universal Animation Library: Spell_Simple_Enter"
+
+[[movement]]
+id = "spell_hold"
+name = "Spell: hold"
+group = "Fighting"
+loops = true
+seconds = 2.1
+source = "Universal Animation Library: Spell_Simple_Idle_Loop"
+
+[[movement]]
+id = "spell_shoot"
+name = "Spell: shoot"
+group = "Fighting"
+loops = false
+seconds = 0.5
+source = "Universal Animation Library: Spell_Simple_Shoot"
+
+[[movement]]
+id = "spell_end"
+name = "Spell: lower the arm"
+group = "Fighting"
+loops = false
+seconds = 0.433
+source = "Universal Animation Library: Spell_Simple_Exit"
+
+[[movement]]
+id = "interact"
+name = "Use something"
+group = "Working"
+loops = false
+seconds = 2.0
+source = "Universal Animation Library: Interact"
+
+[[movement]]
+id = "pick_up"
+name = "Pick up from a table"
+group = "Working"
+loops = false
+seconds = 0.833
+source = "Universal Animation Library: PickUp_Table"
+
+[[movement]]
+id = "open_chest"
+name = "Open a chest"
+group = "Working"
+loops = false
+seconds = 1.367
+source = "Universal Animation Library 2: Chest_Open"
+
+[[movement]]
+id = "push"
+name = "Push"
+group = "Working"
+loops = true
+seconds = 2.667
+source = "Universal Animation Library: Push_Loop"
+
+[[movement]]
+id = "work_kneeling"
+name = "Work on the knees"
+group = "Working"
+loops = true
+seconds = 5.2
+source = "Universal Animation Library: Fixing_Kneeling"
+
+[[movement]]
+id = "harvest"
+name = "Harvest"
+group = "Working"
+loops = false
+seconds = 2.5
+source = "Universal Animation Library 2: Farm_Harvest"
+
+[[movement]]
+id = "plant_seeds"
+name = "Plant seeds"
+group = "Working"
+loops = false
+seconds = 2.767
+source = "Universal Animation Library 2: Farm_PlantSeed"
+
+[[movement]]
+id = "dance"
+name = "Dance"
+group = "Other"
+loops = true
+seconds = 1.0
+source = "Universal Animation Library: Dance_Loop"
+
+[[movement]]
+id = "swim"
+name = "Swim"
+group = "Other"
+loops = true
+seconds = 1.333
+source = "Universal Animation Library: Swim_Fwd_Loop"
+
+[[movement]]
+id = "tread_water"
+name = "Tread water"
+group = "Other"
+loops = true
+seconds = 3.333
+source = "Universal Animation Library: Swim_Idle_Loop"
+
+[[movement]]
+id = "zombie_idle"
+name = "Zombie: stand"
+group = "Other"
+loops = true
+seconds = 1.333
+source = "Universal Animation Library 2: Zombie_Idle_Loop"
+
+[[movement]]
+id = "zombie_walk"
+name = "Zombie: walk"
+group = "Other"
+loops = true
+seconds = 1.333
+source = "Universal Animation Library 2: Zombie_Walk_Fwd_Loop"
+
+[[movement]]
+id = "zombie_attack"
+name = "Zombie: attack"
+group = "Other"
+loops = false
+seconds = 1.8
+source = "Universal Animation Library 2: Zombie_Scratch"

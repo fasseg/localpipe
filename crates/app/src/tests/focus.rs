@@ -82,3 +82,38 @@ fn the_page_below_a_dialog_cannot_be_reached() {
     assert!(!sent.is_empty());
     assert!(!sent.iter().any(|m| matches!(m, Message::Generate | Message::Go(_))), "{sent:?}");
 }
+
+#[test]
+fn every_step_of_a_training_works_with_the_keyboard() {
+    use lp_core::training::{Subject, TrainingSettings};
+
+    use super::training::{MIRA, finished, mira, opened, own};
+    use crate::state::training::{Message as Edit, Step};
+    let training = |test: fn(&Edit) -> bool| {
+        move |sent: &[Message]| {
+            sent.iter().any(|message| matches!(message, Message::Training(edit) if test(edit)))
+        }
+    };
+    let list = reached(&own(vec![mira(6)], vec![]), Named::Enter);
+    assert!(training(|edit| matches!(edit, Edit::New))(&list));
+    assert!(training(|edit| matches!(edit, Edit::Open(MIRA)))(&list));
+
+    let mut ui = opened(mira(6), vec![]);
+    ui.train(Edit::Show(Step::Pictures));
+    let sent = reached(&ui, Named::Enter);
+    assert!(training(|edit| matches!(edit, Edit::PickFiles))(&sent));
+    assert!(training(|edit| matches!(edit, Edit::RemovePicture(_)))(&sent));
+    assert!(training(|edit| matches!(edit, Edit::Close))(&sent));
+
+    ui.train(Edit::Show(Step::Texts));
+    let sent = reached(&ui, Named::Enter);
+    assert!(training(|edit| matches!(edit, Edit::Subject(Subject::Style)))(&sent));
+    ui.train(Edit::Show(Step::Train));
+    let sent = reached(&ui, Named::Enter);
+    let thorough = |edit: &Edit| matches!(edit, Edit::Settings(settings) if *settings == TrainingSettings::THOROUGH);
+    assert!(training(thorough)(&sent) && training(|edit| matches!(edit, Edit::Next))(&sent));
+
+    let sent = reached(&finished(), Named::Enter);
+    assert!(training(|edit| matches!(edit, Edit::Large(Some(_))))(&sent));
+    assert!(training(|edit| matches!(edit, Edit::Keep(_)))(&sent));
+}

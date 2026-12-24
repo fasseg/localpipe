@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use lp_core::JobId;
-use lp_core::rig::Pose;
+use lp_core::movement::Act;
 use lp_viewport::{Camera, Guess, Side, View};
 
 use super::create::{self, Create, Source};
@@ -159,7 +159,9 @@ pub enum Message {
     Guessed(PathBuf, Option<Guess>),
     /// Goes back from the finished character to its joints.
     MoveJoints,
-    Pose(Pose),
+    /// Shows the poses, or the movements of a kind.
+    Acts(Option<&'static str>),
+    Act(Act),
     /// Time for the next picture of something that moves.
     Frame(Instant),
     /// Whether the skeleton is exported too.
@@ -211,6 +213,8 @@ pub struct Studio {
     /// The joints of this model are being looked for.
     guessing: Option<PathBuf>,
     posed: Option<Posed>,
+    /// The kind of movements that is listed below a character. `None` lists the poses.
+    pub acts: Option<&'static str>,
     pub with_skeleton: bool,
 
     pub camera: Camera,
@@ -252,6 +256,7 @@ impl Default for Studio {
             skeleton: Skeleton::default(),
             guessing: None,
             posed: None,
+            acts: None,
             with_skeleton: true,
             camera: Camera::default(),
             view: View::default(),
@@ -268,6 +273,7 @@ impl Studio {
         (self.words.images, self.words.chosen) = (old.words.images, old.words.chosen);
         self.models = old.models;
         self.view = View { level: 0, ..old.view };
+        self.acts = old.acts;
         self.skeleton = Skeleton::default().like(&old.skeleton);
         self.set_kind(old.kind);
     }

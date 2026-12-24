@@ -11,7 +11,8 @@ from pathlib import Path
 import aiohttp
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE = ROOT / "runtime" / "comfy"
+# LP_ENGINE_BASE: a folder of its own, so that a localpipe that is running is not disturbed.
+BASE = Path(os.environ.get("LP_ENGINE_BASE") or ROOT / "runtime" / "comfy")
 ENGINE = ROOT / "runtime" / "ComfyUI"
 
 
@@ -33,6 +34,9 @@ def prepare_base():
     link = BASE / "models"
     if not link.exists():
         link.symlink_to(ROOT / "models", target_is_directory=True)
+    nodes = BASE / "custom_nodes" / "localpipe_nodes"
+    if not nodes.exists():
+        nodes.symlink_to(ROOT / "python" / "nodes" / "localpipe_nodes", target_is_directory=True)
 
 
 def add_lora(wf, index, value):
@@ -156,7 +160,7 @@ async def main():
     env.setdefault("HIPBLAS_WORKSPACE_CONFIG", ":65536:8")
     log_path = report_path.with_suffix(".engine.log")
     args = [sys.executable, str(ENGINE / "main.py"), "--listen", "127.0.0.1", "--port", str(port), "--base-directory", str(BASE),
-            "--disable-auto-launch", "--disable-all-custom-nodes", "--offline", "--reserve-vram", "1.5",
+            "--disable-auto-launch", "--disable-all-custom-nodes", "--whitelist-custom-nodes", "localpipe_nodes", "--offline", "--reserve-vram", "1.5",
             *env.get("LP_ENGINE_ARGS", "").split()]
     report = {"engine_args": args[1:], "idle_vram_gb": round(vram_gb(), 2), "jobs": []}
     with open(log_path, "wb") as log:

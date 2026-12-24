@@ -9,6 +9,8 @@ use lp_core::{Catalog, ProjectPaths};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::backend::Inbox;
+use crate::mcp::remote;
+use crate::state::remote_agents;
 use crate::state::studio;
 use crate::state::workflow::Templates;
 use crate::state::{Message, Page, Press, Screen, State};
@@ -18,12 +20,18 @@ pub struct App {
     pub state: State,
     commands: UnboundedSender<Command>,
     inbox: Inbox,
+    /// The library is a simulated one, which nobody else can use.
+    demo: bool,
 }
 
 impl App {
     pub fn new(mut state: State, commands: UnboundedSender<Command>, inbox: Inbox) -> Self {
         state.now = now();
-        Self { state, commands, inbox }
+        Self { state, commands, inbox, demo: false }
+    }
+
+    pub fn in_demo(self, demo: bool) -> Self {
+        Self { demo, ..self }
     }
 
     /// Shows only an error message.
@@ -62,8 +70,14 @@ impl App {
         } else {
             Subscription::none()
         };
+        // Listens as long as it is subscribed, and starts again whenever the choices change.
+        let agents = match self.state.remote_agents().filter(|_| !self.demo) {
+            Some(wanted) => Subscription::run_with(wanted, |wanted| remote::listen(wanted.clone()))
+                .map(|status| Message::RemoteAgents(remote_agents::Message::Is(status))),
+            None => Subscription::none(),
+        };
         let events = event::listen_with(on_event);
-        Subscription::batch([self.inbox.subscription(), events, clock, frames])
+        Subscription::batch([self.inbox.subscription(), events, clock, frames, agents])
     }
 }
 

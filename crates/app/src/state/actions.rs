@@ -35,6 +35,8 @@ pub enum Action {
     MakeTexture,
     /// Continues with it on the Materials page.
     OpenInMaterials,
+    /// Teaches a LoRA with this picture.
+    UseForTraining,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +56,7 @@ fn based_on(job: &Job, made: &Made<'_>, workflow: &str) -> Option<JobSpec> {
         written_prompt: job.spec.written_prompt.clone(),
         preset: job.spec.preset.clone(),
         agent: None,
+        training: None,
     };
     set(&mut spec, "prompt", ParamValue::Text(made.full_prompt().into()));
     set(&mut spec, "image", ParamValue::Text(picture));
@@ -81,6 +84,7 @@ pub fn remove_background(job: &Job) -> Option<JobSpec> {
         // Keeps what the object is, for the way to a 3D model.
         preset: job.spec.preset.clone(),
         agent: None,
+        training: None,
     })
 }
 

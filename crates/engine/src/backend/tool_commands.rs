@@ -7,7 +7,7 @@ use lp_core::api::{Event, Export, Reply};
 use lp_core::{ExportProfile, Job, JobId, JobStatus, ParamValue, Settings, asset, material, rig};
 
 use super::{AfterStop, Backend, Message};
-use crate::export::{Exporter, Source};
+use crate::export::{Exporter, Movements, Source};
 use crate::outputs;
 use crate::tool_job::ToolRunner;
 use crate::tools::Tools;
@@ -39,13 +39,14 @@ impl Backend {
         job: JobId,
         profile: ExportProfile,
         folder: PathBuf,
+        movements: Vec<String>,
         replace: bool,
         reply: Option<Reply>,
     ) {
-        let (source, name) = match self.exportable(job) {
+        let (source, name) = match self.exportable(job, &movements) {
             Ok(found) => found,
             Err(message) => {
-                let result = Export::Failed(message.into());
+                let result = Export::Failed(message);
                 return match reply {
                     Some(reply) => reply.send(Answer::Exported(result)),
                     None => self.send(Event::Exported { job, profile, result }),
@@ -67,18 +68,29 @@ impl Backend {
         while self.exports.try_join_next().is_some() {}
         self.exports.spawn(async move {
             if let Some(result) = exporter.run().await {
-                let _ = inbox.send(Message::Exported { job, profile, folder, result, reply });
+                let _ = inbox.send(Message::Exported {
+                    job,
+                    profile,
+                    folder,
+                    movements,
+                    result,
+                    reply,
+                });
             }
         });
     }
 
     /// The files of a finished job and the name for its export.
-    fn exportable(&self, id: JobId) -> Result<(Source, String), &'static str> {
+    fn exportable(&self, id: JobId, moves: &[String]) -> Result<(Source, String), String> {
         if self.setup.is_some() {
-            return Err("The setup is still running. Export again when it has finished.");
+            return Err("The setup is still running. Export again when it has finished.".into());
         }
         let job = self.store.job(id).map_err(|_| "This result no longer exists.")?;
-        let source = self.source_of(&job)?;
+        let mut source = self.source_of(&job)?;
+        if let Source::Character { movements, .. } = &mut source {
+            *movements = Movements::new(&self.paths, moves)
+                .map_err(|id| format!("There is no movement called {id:?}."))?;
+        }
         let name = match job.spec.params.get("name") {
             Some(ParamValue::Text(name)) => asset::file_name(name),
             _ => asset::file_name(&job.spec.title),
@@ -125,7 +137,7 @@ impl Backend {
             rig::RIG if succeeded => {
                 let missing = "The file of this character is missing. Make its skeleton again.";
                 let first = job.outputs.first().map(PathBuf::as_path);
-                Ok(Source::Character { model: existing(first, missing)? })
+                Ok(Source::Character { model: existing(first, missing)?, movements: None })
             }
             rig::RIG => Err("Make the skeleton first, then export the character."),
             material::PIECES => Err("Build the pieces first, then export them."),
@@ -142,12 +154,19 @@ impl Backend {
         job: JobId,
         profile: ExportProfile,
         folder: PathBuf,
+        movements: Vec<String>,
         result: Export,
     ) {
         if matches!(result, Export::Done { .. }) {
+            // Other things have none, which says nothing about the next character.
+            let is_character = self.store.job(job).is_ok_and(|job| job.spec.workflow == rig::RIG);
+            let settings = &self.settings;
+            let export_movements =
+                if is_character { movements } else { settings.export_movements.clone() };
             self.save_settings(Settings {
                 export_profile: profile,
                 export_folder: Some(folder),
+                export_movements,
                 ..self.settings.clone()
             });
         }

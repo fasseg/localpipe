@@ -89,6 +89,7 @@ pub fn asset_spec(workflow: &str, title: &str, params: &[(&str, ParamValue)]) ->
         written_prompt: Some(title.into()),
         preset: Some("prop".into()),
         agent: None,
+        training: None,
     }
 }
 
@@ -138,6 +139,20 @@ pub fn studio_after(last: JobId) -> Ui {
 
 pub fn step(ui: &Ui) -> Step {
     ui.state.studio.step
+}
+
+/// The added words are always the same, so they must not look like an earlier description.
+#[test]
+fn the_words_that_are_added_for_3d_can_be_seen() {
+    let mut ui = studio(Vec::new());
+    ui.edit(Edit::Kind(prepare::Kind::Character));
+    ui.edit(Edit::Words(Words::Example("a woman")));
+    assert!(ui.shows("Only the character. A pose with stretched out arms"));
+    ui.click("Show full text");
+    let spec = enqueued(ui.send(Message::Generate)).remove(0);
+    let ParamValue::Text(full) = &spec.params["prompt"] else { panic!() };
+    assert!(full.contains("a woman") && full.contains("T-pose"), "{full}");
+    assert!(ui.shows(full));
 }
 
 #[test]
@@ -203,6 +218,7 @@ fn a_description_becomes_a_model_in_a_game_engine() {
         job: ready,
         profile: ExportProfile::Unreal,
         folder: folder.clone(),
+        movements: Vec::new(),
         replace,
     };
     assert_eq!(sent, [command(false)]);

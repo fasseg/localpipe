@@ -3,10 +3,11 @@
 use iced::advanced::widget::Id;
 use iced::widget::{column, container, opaque, row, text::Wrapping};
 use iced::{Alignment, Element, Fill, Length};
+use lp_core::JobId;
 use lp_core::api::EngineState;
 use lucide_icons::Icon;
 
-use super::{download, library};
+use super::{download, library, training};
 use crate::format;
 use crate::state::{Dialog, Message, State, can_download};
 use crate::theme::{self, color, space};
@@ -46,6 +47,28 @@ pub fn view<'a>(state: &'a State, dialog: &'a Dialog) -> Element<'a, Message> {
             let heading = format!("Delete {}?", format::plain(name, 60));
             question(heading, text.into(), "Keep it", Kind::Danger, "Delete")
         }
+        Dialog::DeleteTraining(id) => {
+            let name = state.training.get(*id).map_or("this LoRA", |training| &training.name);
+            let is_busy = state.newest_run(*id).is_some_and(|run| !run.status.is_finished());
+            let stops = if is_busy { "It is being trained. That stops.\n\n" } else { "" };
+            let text = format!(
+                "{stops}The descriptions, all versions and the test pictures are deleted for \
+                 good. LoRAs that you have kept stay, and so do the pictures that you have chosen \
+                 from your disk or the library."
+            );
+            let heading = format!("Delete the training of {}?", format::plain(name, 60));
+            question(heading, text, "Keep it", Kind::Danger, "Delete for good")
+        }
+        Dialog::DescribeAgain => question(
+            "Write all descriptions again?".into(),
+            "New ones replace all that are there now, also those that you wrote or changed \
+             yourself."
+                .into(),
+            "Keep them",
+            Kind::Primary,
+            "Write again",
+        ),
+        Dialog::ForTraining(jobs) => for_training(state, jobs),
         Dialog::RemoveHost(host) => question(
             format!("Remove {host}?"),
             "Its key is deleted too. Everything you downloaded from there is kept.".into(),
@@ -56,18 +79,22 @@ pub fn view<'a>(state: &'a State, dialog: &'a Dialog) -> Element<'a, Message> {
         Dialog::NeedsModels(workflow) => needs_models(state, workflow),
         Dialog::StopEngine => question(
             "Stop the engine?".into(),
-            "Something is being made right now. It is lost if you stop. Waiting jobs stay in the \
-             queue."
-                .into(),
+            interrupts(
+                state,
+                "Something is being made right now. It is lost if you stop. Waiting jobs stay in \
+                 the queue.",
+            ),
             "Keep running",
             Kind::Danger,
             "Stop engine",
         ),
         Dialog::RestartEngine => question(
             "Restart the engine?".into(),
-            "Something is being made right now. It is lost if you restart. Waiting jobs continue \
-             afterwards."
-                .into(),
+            interrupts(
+                state,
+                "Something is being made right now. It is lost if you restart. Waiting jobs \
+                 continue afterwards.",
+            ),
             "Not now",
             Kind::Danger,
             "Restart engine",
@@ -85,15 +112,24 @@ pub fn view<'a>(state: &'a State, dialog: &'a Dialog) -> Element<'a, Message> {
         ),
         Dialog::RunSetup => question(
             "Run the setup now?".into(),
-            "It has to stop the engine, and something is being made right now. That is lost if \
-             you continue. Waiting jobs stay in the queue."
-                .into(),
+            interrupts(
+                state,
+                "It has to stop the engine, and something is being made right now. That is lost \
+                 if you continue. Waiting jobs stay in the queue.",
+            ),
             "Not now",
             Kind::Danger,
             "Run the setup",
         ),
         Dialog::EngineFailure => engine_failure(state),
     }
+}
+
+/// What stopping the engine does to the job it works on. `text` is for all but a training.
+fn interrupts(state: &State, text: &str) -> String {
+    let training = "A training is running right now. It is paused if you continue, and \"Go on\" \
+                    starts it again from the last saved state.";
+    if state.running_training().is_some() { training.into() } else { text.into() }
 }
 
 fn question<'a>(
@@ -108,6 +144,22 @@ fn question<'a>(
         // Paths have no spaces to break a line at.
         body(text).color(color::TEXT_SOFT).line_height(1.45).wrapping(Wrapping::WordOrGlyph),
         buttons(no, kind, yes),
+    ];
+    over(content.spacing(space::L), 440.0)
+}
+
+/// Every choice is a button of its own.
+fn for_training<'a>(state: &'a State, jobs: &'a [JobId]) -> Element<'a, Message> {
+    let heading = match jobs.len() {
+        1 => "Which LoRA is this picture for?".into(),
+        count => format!("Which LoRA are these {count} pictures for?"),
+    };
+    let close = action(Kind::Secondary, "Cancel", Some(Message::CloseDialog)).id(SAFE_CHOICE);
+    let content = column![
+        subtitle(heading),
+        soft("They are copied. You can delete the originals later."),
+        training::choose(state, jobs),
+        container(close).align_right(Fill),
     ];
     over(content.spacing(space::L), 440.0)
 }

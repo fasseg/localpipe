@@ -36,7 +36,14 @@ pub enum Ask {
     Cancel(JobId),
     /// Like [`Command::Export`](crate::api::Command::Export). Answered with [`Answer::Exported`]
     /// once the files are written.
-    Export { job: JobId, profile: ExportProfile, folder: PathBuf, replace: bool },
+    Export {
+        job: JobId,
+        profile: ExportProfile,
+        folder: PathBuf,
+        #[serde(default)]
+        movements: Vec<String>,
+        replace: bool,
+    },
     /// The app wants to open the library. An MCP server closes it, then answers with
     /// [`Answer::Done`]. Another app refuses.
     GiveWay,

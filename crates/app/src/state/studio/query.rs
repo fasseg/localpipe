@@ -1,5 +1,6 @@
 //! What can be read from the 3D page and the jobs together.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -14,7 +15,7 @@ use super::{BATCH, From, Input, Look, Step, Studio, Unsuitable};
 use crate::state::export::ExportState;
 use crate::state::made::{Made, What, file_of, step, what};
 use crate::state::materials::item::Item;
-use crate::state::{Page, State, create};
+use crate::state::{Page, State, create, training};
 
 /// Why the main button of a step cannot be pressed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,6 +260,9 @@ impl State {
 
     /// Catalogue models that the main button of the open page needs.
     pub fn needed_here(&self) -> Vec<String> {
+        if let Some(workflow) = self.training_workflow() {
+            return self.models_of_training(workflow);
+        }
         let form = match (self.page, self.studio.step) {
             (Page::Materials, _) => {
                 let workflow = self.material_workflow();
@@ -401,7 +405,8 @@ impl State {
     }
 
     /// What the job is about, in the user's words.
-    pub fn name_of<'a>(&self, job: &'a Job) -> &'a str {
-        Made::of(job).map_or(job.spec.title.as_str(), |made| made.prompt())
+    pub fn name_of<'a>(&self, job: &'a Job) -> Cow<'a, str> {
+        let made = || Made::of(job).map_or(job.spec.title.as_str(), |made| made.prompt());
+        training::title(job).map_or_else(|| made().into(), Cow::from)
     }
 }

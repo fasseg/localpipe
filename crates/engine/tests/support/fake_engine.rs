@@ -5,6 +5,9 @@
 //! "no height" succeeds without the output of that name. The file `crash-on-start` in the
 //! base folder makes the start fail.
 //! 3D models always succeed.
+//! The nodes for trainings read their behaviour from the text of the first picture. A training writes
+//! its stages; with "slow" it stops after the first one until it is continued, and with "crash" it
+//! ends the process there. Descriptions are "text of" and the file; "slow" only writes the first.
 //! Every request that changes something is appended to `requests.log` in the base folder.
 
 mod http;
@@ -135,7 +138,10 @@ impl Engine {
 
     fn submit(self: &Arc<Self>, body: &Value) -> (u16, Value) {
         let graph = body["prompt"].clone();
-        let text = graph["text"]["inputs"]["text"].as_str().unwrap_or_default().to_owned();
+        let text = match training_node(&graph) {
+            Some((_, _, inputs)) => pictures(inputs)[0]["text"].as_str().unwrap().to_owned(),
+            None => graph["text"]["inputs"]["text"].as_str().unwrap_or_default().to_owned(),
+        };
         let decode = graph["decode"]["class_type"].as_str().unwrap_or_default();
         self.log(&format!("prompt {text} {decode}"));
         if let Some(image) = graph["load"]["inputs"]["image"].as_str() {
@@ -194,9 +200,13 @@ impl Engine {
     ) {
         self.send("execution_start", json!({"prompt_id": id}));
         self.send("execution_cached", json!({"prompt_id": id, "nodes": ["vae"]}));
-        self.send_step(&id, "sample", "running", 0, 1);
+        let (working, text) = match training_node(&graph) {
+            Some((node, kind, inputs)) => (node.clone(), work_on_training(kind, inputs, &text)),
+            None => ("sample".to_owned(), text),
+        };
+        self.send_step(&id, &working, "running", 0, 1);
         for step in 1..=STEPS {
-            self.send_step(&id, "sample", "running", step, STEPS);
+            self.send_step(&id, &working, "running", step, STEPS);
             let metadata = json!({"prompt_id": id, "image_type": "image/jpeg"}).to_string();
             let image = format!("preview {step}");
             let length = (metadata.len() as u32).to_be_bytes();
@@ -233,7 +243,7 @@ impl Engine {
                     // The real engine writes this long before the job ends.
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
-                self.send_step(&id, "sample", "finished", STEPS, STEPS);
+                self.send_step(&id, &working, "finished", STEPS, STEPS);
                 let mut outputs = json!({});
                 // Output nodes are called "save", or "save_" and what they save.
                 for node in graph.as_object().into_iter().flat_map(|nodes| nodes.keys()) {
@@ -271,6 +281,59 @@ impl Engine {
         *self.running.lock().unwrap() = None;
         self.send("executing", json!({"node": null, "prompt_id": id}));
     }
+}
+
+/// The id, the class and the inputs of the node for trainings, if the graph has one.
+fn training_node(graph: &Value) -> Option<(&String, &str, &Value)> {
+    let mut nodes = graph.as_object()?.iter();
+    nodes.find_map(|(id, node)| {
+        let kind = node["class_type"].as_str()?.strip_prefix("Localpipe")?;
+        Some((id, kind, &node["inputs"]))
+    })
+}
+
+fn pictures(inputs: &Value) -> Vec<Value> {
+    serde_json::from_str(inputs["pictures"].as_str().unwrap()).unwrap()
+}
+
+/// Writes what the real nodes write, and returns what should happen to the job.
+fn work_on_training(kind: &str, inputs: &Value, text: &str) -> String {
+    let path = |name: &str| PathBuf::from(inputs[name].as_str().unwrap());
+    let (library, folder) = (path("library"), path("folder"));
+    let pictures = pictures(inputs);
+    assert!(pictures.iter().all(|entry| library.join(entry["file"].as_str().unwrap()).is_file()));
+    let state = folder.join("state.pt");
+    let goes_on = state.exists();
+    let behaviour = ["slow", "crash", "oom"].into_iter().find(|word| text.contains(word));
+    let behaviour = behaviour.filter(|_| !goes_on);
+    if kind == "DescribePictures" {
+        let count = if behaviour.is_some() { 1 } else { pictures.len() };
+        let texts = pictures.iter().take(count).map(|entry| {
+            let file = &entry["file"];
+            json!({"file": file, "text": format!("text of {}", file.as_str().unwrap())})
+        });
+        let texts = Value::from_iter(texts).to_string();
+        std::fs::write(folder.join("texts.json"), texts).unwrap();
+    } else {
+        let number = |name: &str| inputs[name].as_u64().unwrap() as usize;
+        let tensor = json!({"dtype": "U8", "shape": [1], "data_offsets": [0, 1]});
+        let metadata = json!({"modelspec.architecture": "Z-Image"});
+        let header = json!({"__metadata__": metadata, "a.lora_up.weight": tensor}).to_string();
+        let count = if behaviour.is_some() { 1 } else { usize::MAX };
+        for step in
+            (number("save_every")..=number("steps")).step_by(number("save_every")).take(count)
+        {
+            // Every stage has another content, like real ones.
+            let content = [step as u8];
+            let lora = [&(header.len() as u64).to_le_bytes(), header.as_bytes(), &content].concat();
+            std::fs::write(folder.join(format!("step_{step:05}.safetensors")), lora).unwrap();
+        }
+        std::fs::write(&state, "state").unwrap();
+        if behaviour.is_none() {
+            std::fs::remove_file(state).unwrap();
+        }
+    }
+    behaviour.unwrap_or("done").to_owned()
 }
 
 fn failed(event: &str, exception: &str, message: &str) -> Value {

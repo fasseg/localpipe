@@ -1,5 +1,7 @@
 //! Two pictures at the same place, to see what is different.
 
+use std::borrow::Cow;
+
 use iced::widget::{column, container, row, scrollable};
 use iced::{Alignment, Element, Fill};
 use lucide_icons::Icon;
@@ -77,12 +79,13 @@ fn stage<'a>(state: &'a State, compare: &'a Compare) -> Element<'a, Message> {
 fn names<'a>(state: &'a State, compare: &'a Compare) -> Element<'a, Message> {
     let name = |shot: &'a Shot| {
         let maker = state.jobs.maker(std::path::Path::new(&shot.path)).and_then(Made::of);
-        let about = match (maker, shot.size) {
-            (Some(made), _) => made.summary(),
-            (None, Some((width, height))) => format!("{width} × {height}"),
-            (None, None) => "Imported picture".into(),
+        let about = match (&shot.about, maker, shot.size) {
+            (Some(about), ..) => about.clone(),
+            (_, Some(made), _) => made.summary(),
+            (_, None, Some((width, height))) => format!("{width} × {height}"),
+            (_, None, None) => "Imported picture".into(),
         };
-        (body(shot.name), caption(about))
+        (body(shot.name.as_ref()), caption(about))
     };
     let (left, left_about) = name(&compare.before);
     let (right, right_about) = name(&compare.after);
@@ -98,22 +101,29 @@ fn names<'a>(state: &'a State, compare: &'a Compare) -> Element<'a, Message> {
 fn others(state: &State) -> Element<'_, Message> {
     let Some(compare) = &state.compare else { return column![].into() };
     let after = &compare.after.path;
-    let recent = state
-        .recent()
-        .filter(|job| file_of(job).is_some_and(|path| path.to_string_lossy() != after.as_str()));
-    let tiles: Vec<Element<_>> = recent
-        .take(RECENT_RESULTS)
+    let among = compare.among.iter().flatten().filter_map(|id| state.jobs.get(*id));
+    let recent = compare.among.is_none().then(|| state.recent().take(RECENT_RESULTS));
+    let jobs = among.chain(recent.into_iter().flatten());
+    let tiles: Vec<Element<_>> = jobs
+        .filter(|job| file_of(job).is_some_and(|path| path.to_string_lossy() != after.as_str()))
         .filter_map(|job| {
-            let shot = state.shot(job, "Other picture")?;
+            let shot = match compare.among {
+                Some(_) => state.test_shot(job)?,
+                None => state.shot(job, "Other picture")?,
+            };
+            let help = shot.about.as_ref().map(|_| shot.name.to_string());
             let picture = state.images.ready(&state.output(job)?, Quality::Thumbnail);
             let selected = shot.path == compare.before.path;
             let message = Message::Compare(Change::With(shot));
             let content = container(cover(picture, Icon::Image)).padding(4).center(Fill);
             let tile = tile(content, selected, message.clone()).width(64).height(64);
-            Some(tip_above(Focus::press(tile, Some(message)), &job.spec.title))
+            let tile = Focus::press(tile, Some(message));
+            let help = help.map_or_else(|| job.spec.title.as_str().into(), Cow::from);
+            Some(tip_above(tile, help))
         })
         .collect();
-    let label = column![body("Compare with").size(size::LABEL), caption("Another result")];
+    let what = if compare.among.is_some() { "Another version" } else { "Another result" };
+    let label = column![body("Compare with").size(size::LABEL), caption(what)];
     let tiles = scrollable(container(row(tiles).spacing(space::S)).padding([space::M, 0.0]))
         .direction(scrollable::Direction::Horizontal(bar()))
         .style(theme::scrollbar)

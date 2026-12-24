@@ -15,8 +15,10 @@ use super::materials::item::{Item, Kind};
 use super::materials::texture::From as TextureFrom;
 use super::studio::asset::Chain;
 use super::studio::{From, Step};
+use super::training;
 use super::{
-    Effect, LISTED_JOBS, Menu, OFFERED_RESULTS, Page, RECENT_RESULTS, State, library, online,
+    Dialog, Effect, LISTED_JOBS, Menu, OFFERED_RESULTS, Page, RECENT_RESULTS, State, library,
+    online,
 };
 
 impl State {
@@ -39,7 +41,13 @@ impl State {
             for shot in [&compare.after, &compare.before] {
                 keys.push(full(self.absolute(&shot.path)));
             }
-            self.recent_thumbnails(RECENT_RESULTS, keys);
+            match &compare.among {
+                Some(jobs) => {
+                    let files = jobs.iter().filter_map(|id| self.output(self.jobs.get(*id)?));
+                    keys.extend(files.map(thumbnail));
+                }
+                None => self.recent_thumbnails(RECENT_RESULTS, keys),
+            }
         } else {
             match self.page {
                 Page::Create => self.create_pictures(keys),
@@ -53,6 +61,9 @@ impl State {
         if self.queue_open {
             let listed = self.jobs.queue().take(LISTED_JOBS);
             listed.for_each(|job| self.small_pictures(job, keys));
+        }
+        if matches!(self.dialog, Some(Dialog::ForTraining(_))) {
+            self.training_covers(keys);
         }
         if self.is_open(Menu::Lora) {
             keys.extend(self.addons.list.iter().filter_map(|a| a.preview.clone()).map(thumbnail));
@@ -182,8 +193,36 @@ impl State {
         self.images.picture(&cover).or_else(|| self.images.picture(&self.stand_in(job)?))
     }
 
+    /// One picture for each training.
+    fn training_covers(&self, keys: &mut Vec<Key>) {
+        let first = self.training.list.iter().filter_map(|training| training.pictures.first());
+        let files = first.map(|picture| self.absolute(&picture.file));
+        keys.extend(files.map(|file| Key::File(file, Quality::Thumbnail)));
+    }
+
+    fn training_pictures(&self, keys: &mut Vec<Key>) {
+        let Some(open) = &self.training.open else { return self.training_covers(keys) };
+        let small = |file: PathBuf| Key::File(file, Quality::Thumbnail);
+        if open.step != training::Step::Compare {
+            let files = open.now.pictures.iter().map(|picture| self.absolute(&picture.file));
+            keys.extend(files.map(small));
+            return;
+        }
+        let large = open.large.and_then(|id| self.output(self.jobs.get(id)?));
+        keys.extend(large.map(|file| Key::File(file, Quality::Full)));
+        let versions = self.versions();
+        for row in self.test_rows() {
+            let cells = self.test_cells(&row, &versions).into_iter().flatten();
+            keys.extend(cells.filter_map(|job| self.output(job)).map(small));
+        }
+    }
+
     fn addon_pictures(&self, keys: &mut Vec<Key>) {
         let addons = &self.addons;
+        if addons.tab == Tab::Own {
+            self.training_pictures(keys);
+            return;
+        }
         if addons.tab == Tab::Installed {
             let open = addons.open().and_then(|addon| addon.preview.clone());
             keys.extend(open.map(|path| Key::File(path, Quality::Full)));

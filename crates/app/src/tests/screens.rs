@@ -10,8 +10,10 @@ use lp_core::online::{OnlineCursor, OnlinePage};
 use lp_core::{AddonKind, ErrorKind, Family, Secret, Settings};
 
 use super::*;
+use crate::mcp::remote::{Door, Status};
 use crate::state::actions::{Action, On};
 use crate::state::create::{Message as Edit, SHAPES};
+use crate::state::remote_agents::Message as Remote;
 use crate::state::workflow::{Base, Use};
 use crate::state::{Dialog, Menu, Page, addons, compare, hosts, library, mask, online};
 
@@ -458,6 +460,7 @@ fn screens() -> Vec<(&'static str, Ui)> {
             "41-settings-restart",
             after(on(Page::Settings, Ui::ready(vec![])), vec![Message::SaveSettings(changed)]),
         ),
+        ("43-settings-whole-page", remote_agents()),
         (
             "50-engine-failed",
             after(
@@ -479,12 +482,15 @@ fn screens_to_png() {
     std::fs::create_dir_all(&folder).unwrap();
     let made = screens().into_iter().chain(studio_screens::screens());
     let made = made.chain(skeleton_screens::screens());
-    let later = materials_screens::screens().into_iter();
+    let later = materials_screens::screens().into_iter().chain(training_screens::screens());
     let wanted = |name: &str| name.contains(&only);
     let made = made.filter(|(name, _)| wanted(name));
     let later = later.filter(|(name, _)| wanted(name)).map(|(name, make)| (name, make()));
     for (name, mut ui) in made.chain(later) {
-        for (width, height) in SIZES {
+        // Tall enough for everything that has to be scrolled to otherwise.
+        let sizes =
+            if name.ends_with("whole-page") { SIZES.map(|(w, _)| (w, 1900.0)) } else { SIZES };
+        for (width, height) in sizes {
             let file = folder.join(format!("{name}-{width}x{height}.png"));
             ui.settle((width, height).into());
             save(&ui, (width, height), None, file);
@@ -517,4 +523,19 @@ pub fn save(ui: &Ui, size: (f32, f32), cursor: Option<Point>, file: PathBuf) {
     assert!(snapshot.matches_image(temporary.path().join("screen.png")).unwrap());
     let written = std::fs::read_dir(temporary.path()).unwrap().next().unwrap().unwrap().path();
     std::fs::copy(written, file).unwrap();
+}
+
+/// Settings that let agents on other computers connect.
+fn remote_agents() -> Ui {
+    let mut ui = on(Page::Settings, Ui::ready(vec![]));
+    let url = "http://192.168.1.5:7420/mcp".into();
+    let door = Door { url, key: Secret("k".repeat(64)) };
+    for change in [
+        Remote::Enable(true),
+        Remote::Folder(Some("/home/me/projects/moon-harbour".into())),
+        Remote::Is(Status::Open(door)),
+    ] {
+        ui.send(Message::RemoteAgents(change));
+    }
+    ui
 }

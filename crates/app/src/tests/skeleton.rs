@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use iced::event;
 use iced::keyboard::{self, Modifiers};
+use lp_core::api::Export;
+use lp_core::movement::{Act, USUAL};
 use lp_core::rig::{Joint, Joints, Pose, RIG};
-use lp_core::{ExportProfile, ParamValue};
+use lp_core::{ExportProfile, Movement, ParamValue};
 use lp_viewport::{Camera, Guess, JointEvent, Side};
 
 use super::studio::{GOOD, asset_job, asset_spec, object, step, studio};
@@ -185,6 +187,53 @@ fn a_character_gets_a_skeleton_and_goes_to_a_game_engine() {
 }
 
 #[test]
+fn a_character_takes_the_chosen_movements_along() {
+    let mut ui = knight_after(6);
+    ui.load_figure(6);
+    let chosen = |ui: &Ui| -> Vec<String> {
+        ui.state.exports.movements().iter().map(|movement| movement.id.clone()).collect()
+    };
+    assert_eq!(chosen(&ui), USUAL);
+    // What plays can be added and taken out, in every step.
+    ui.click("Fighting");
+    ui.click("Punch: left hand");
+    let punch = Movement::find("punch").unwrap();
+    ui.send(Message::Export(export::Message::Movement(punch, true)));
+    assert_eq!(chosen(&ui), ["idle", "walk", "run", "punch"]);
+    ui.click("Next: Export");
+    assert!(ui.shows("4 of 54") && ui.shows("One GLB with the skeleton and the movements"));
+    ui.click("Run");
+    assert_eq!(chosen(&ui), ["idle", "walk", "punch"]);
+
+    ui.send(Message::Export(export::Message::Folder("/home/me/game".into())));
+    let sent = |ui: &mut Ui| {
+        let sent = commands(ui.next());
+        let [Command::Export { job, profile, movements, .. }] = &sent[..] else {
+            panic!("{sent:?}")
+        };
+        let result = Export::Failed("It was stopped.".into());
+        ui.event(Event::Exported { job: *job, profile: *profile, result });
+        movements.clone()
+    };
+    assert_eq!(sent(&mut ui), ["idle", "walk", "punch"]);
+    ui.click("None");
+    assert!(ui.shows("0 of 54") && ui.shows("One GLB with the skeleton. Godot"));
+    assert!(sent(&mut ui).is_empty());
+    ui.click("All");
+    assert_eq!(sent(&mut ui).len(), Movement::all().len());
+    // Without the skeleton there is nothing that could move.
+    ui.click("Without");
+    assert!(!ui.shows("54 of 54"));
+    assert!(sent(&mut ui).is_empty());
+
+    // The choice comes back from the settings. What does not exist any more is left out.
+    let mut start = snapshot(EngineState::Ready, Vec::new(), knight(), Vec::new());
+    start.settings.export_movements = vec!["dance".into(), "fly".into()];
+    ui.event(Event::Snapshot(Box::new(start)));
+    assert_eq!(chosen(&ui), ["dance"]);
+}
+
+#[test]
 fn other_objects_go_on_without_a_skeleton() {
     let mut ui = super::studio::studio_after(5);
     ui.click("Next: Export");
@@ -299,10 +348,10 @@ fn a_finished_character_can_be_tried_and_changed() {
     assert_eq!((step(&ui), ui.state.studio.shown), (Step::Skeleton, Some(6)));
     assert_eq!(ui.state.studio.skeleton.bend, Bend::Stiff);
     ui.load_figure(6);
-    assert_eq!(ui.state.stage_pose(), Some(Pose::Rest));
+    assert_eq!(ui.state.stage_act(), Some(Act::default()));
     let camera = ui.state.studio.camera;
     ui.click("Squat");
-    assert_eq!(ui.state.posed_view().pose, Pose::Squat);
+    assert_eq!(ui.state.posed_view().act, Pose::Squat.into());
     assert_eq!(ui.state.studio.camera, camera.fitted_for_poses(), "room for raised arms");
     ui.edit(Edit::Camera(camera.zoomed(3.0)));
     ui.click("Arms up");
@@ -313,7 +362,11 @@ fn a_finished_character_can_be_tried_and_changed() {
     ui.edit(Edit::Fit);
     assert_eq!(ui.state.studio.camera, camera.fitted());
     assert!(!ui.state.needs_frames());
+    ui.click("Walking");
+    assert!(ui.state.stage_act().unwrap().is_rest(), "looking at the list plays nothing");
     ui.click("Walk");
+    assert_eq!(ui.state.posed_view().act, Movement::find("walk").unwrap().into());
+    assert_eq!(ui.state.studio.camera, camera.fitted_for_poses(), "room for the movement");
     assert!(ui.state.needs_frames());
     let start = Instant::now();
     ui.edit(Edit::Frame(start));
@@ -325,8 +378,8 @@ fn a_finished_character_can_be_tried_and_changed() {
 
     // Other models are shown as they were made.
     ui.edit(Edit::Open(5));
-    assert!(!ui.state.needs_frames() && ui.state.stage_pose().is_none());
-    assert_eq!(ui.state.posed_view().pose, Pose::Rest);
+    assert!(!ui.state.needs_frames() && ui.state.stage_act().is_none());
+    assert!(ui.state.posed_view().act.is_rest());
     assert!(ui.state.stage_joints().is_some(), "the joints of the job");
     assert!(ui.shows("Show this version"));
     ui.next();
@@ -338,13 +391,13 @@ fn a_finished_character_can_be_tried_and_changed() {
     assert_eq!(ui.state.studio_skeleton_next(), ModelNext::Make);
     let second = ui.make();
     assert_eq!(ui.state.studio.shown, Some(second));
-    assert_eq!(ui.state.stage_pose(), Some(Pose::Rest));
+    assert_eq!(ui.state.stage_act(), Some(Act::default()));
     // The first version is found again with its joints.
     ui.click("Move the joints");
     ui.change(Change::Undo);
     assert_eq!(ui.state.studio_skeleton_next(), ModelNext::Show(6));
 
-    // The poses can be tried in other steps too.
+    // The movements can be tried in other steps too.
     ui.edit(Edit::Open(second));
     ui.edit(Edit::Show(Step::Export));
     assert!(ui.shows("Walk"));
@@ -535,8 +588,26 @@ fn everything_in_the_step_can_be_reached_with_the_keyboard() {
         sent.iter().any(|message| matches!(message, Message::Studio(edit) if wanted(edit)))
     };
     for pose in Pose::ALL {
-        assert!(has(&sent, &|edit| matches!(edit, Edit::Pose(it) if *it == pose)), "{pose:?}");
+        assert!(
+            has(&sent, &|edit| matches!(edit, Edit::Act(it) if *it == pose.into())),
+            "{pose:?}"
+        );
     }
+    for (kind, _) in Movement::groups() {
+        assert!(has(&sent, &|edit| matches!(edit, Edit::Acts(Some(it)) if *it == kind)), "{kind}");
+    }
+    // The longest list, a part of which has to be scrolled to in a small window.
+    let (kind, movements) = Movement::groups().max_by_key(|(_, all)| all.len()).unwrap();
+    let act = Act::from(&movements[0]);
+    ui.edit(Edit::Acts(Some(kind)));
+    ui.edit(Edit::Act(act));
+    let sent = super::focus::reached(&ui, keyboard::key::Named::Enter);
+    for movement in movements {
+        let plays = |edit: &Edit| matches!(edit, Edit::Act(it) if *it == movement.into());
+        assert!(has(&sent, &plays), "{}", movement.id);
+    }
+    let switch = |message: &Message| matches!(message, Message::Export(export::Message::Movement(it, true)) if act == (*it).into());
+    assert!(sent.iter().any(switch));
     assert!(has(&sent, &|edit| matches!(edit, Edit::MoveJoints)));
     ui.edit(Edit::MoveJoints);
     let sent = super::focus::reached(&ui, keyboard::key::Named::Enter);

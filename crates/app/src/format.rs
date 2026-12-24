@@ -93,11 +93,19 @@ pub fn time_left(done: u64, total: u64, bytes_per_second: u64) -> String {
 }
 
 /// Rough on purpose: a countdown that jumps by seconds is distracting.
-fn remaining(seconds: u64) -> String {
+pub fn remaining(seconds: u64) -> String {
     match seconds {
         0..60 => "less than a minute left".into(),
         60..3600 => format!("about {} min left", seconds.div_ceil(60)),
         _ => format!("about {} h {:02} min left", seconds / 3600, seconds % 3600 / 60),
+    }
+}
+
+/// "about 13 min", for something that has not begun.
+pub fn about(seconds: f32) -> String {
+    match (seconds / 60.0) as u32 {
+        minutes @ 0..60 => format!("about {} min", minutes.max(1)),
+        minutes => format!("about {} h {:02} min", minutes / 60, minutes % 60),
     }
 }
 
